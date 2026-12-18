@@ -1,0 +1,563 @@
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+    <meta name="theme-color" content="#172D40">
+    <meta name="description"
+          content="دعمي R، رفيقك الذكي للدعم النفسي وتنظيم الوقت والإنجاز والاستمرارية.">
+
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style"
+          content="black-translucent">
+
+    <title>دعمي R | DA3MI R</title>
+
+    <!-- Application Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;600;700;800;900&display=swap"
+          rel="stylesheet">
+
+    <!-- Icons -->
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+    <!-- Main Stylesheet -->
+    <link rel="stylesheet" href="style.css">
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#0C1B2F">
+</head>
+
+<body>
+
+    <!-- Application Loading Screen -->
+    <div id="app-loader" class="app-loader">
+        <div class="loader-content">
+
+            <div class="loader-logo">
+                <i class="fa-solid fa-heart-pulse"></i>
+            </div>
+
+            <h1>دعمي <span>R</span></h1>
+
+            <p>مساحتك للراحة والإنجاز</p>
+
+            <div class="loader-spinner"></div>
+
+        </div>
+    </div>
+
+
+    <!-- Main Application -->
+    <div id="app" class="app-container">
+
+        <!-- Top Header -->
+        <header class="main-header">
+
+            <div class="header-brand">
+
+                <div class="brand-icon">
+                    <i class="fa-solid fa-heart-pulse"></i>
+                </div>
+
+                <div class="brand-text">
+                    <h1>دعمي <span>R</span></h1>
+                    <p>رفيقك في رحلتك اليومية</p>
+                </div>
+
+            </div>
+
+            <div class="header-actions">
+
+                <button class="icon-button"
+                        id="notifications-button"
+                        aria-label="الإشعارات">
+
+                    <i class="fa-regular fa-bell"></i>
+                    <span class="notification-dot"></span>
+
+                </button>
+
+                <button class="profile-button"
+                        id="profile-button"
+                        aria-label="الملف الشخصي">
+
+                    <i class="fa-regular fa-user"></i>
+
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <!-- Main Content -->
+        <main class="main-content">
+
+            <!-- Welcome Section -->
+            <section class="welcome-section">
+
+                <div class="welcome-text">
+
+                    <span class="welcome-label">
+                        <i class="fa-solid fa-sun"></i>
+                        مساحة جديدة ليوم أفضل
+                    </span>
+
+                    <h2>
+                        أهلاً بك في دعمي
+                        <span>R</span>
+                    </h2>
+
+                    <p>
+                        كل خطوة صغيرة تصنع فرقاً.
+                        لنبدأ يومك بهدوء وثقة.
+                    </p>
+
+                </div>
+
+                <div class="welcome-decoration">
+                    <i class="fa-solid fa-leaf"></i>
+                </div>
+
+            </section>
+
+
+            <!-- Daily Motivation -->
+            <section class="daily-quote-card">
+
+                <div class="quote-icon">
+                    <i class="fa-solid fa-quote-right"></i>
+                </div>
+
+                <div class="quote-content">
+
+                    <span>رسالة اليوم</span>
+
+                    <p id="daily-quote">
+                        ليس عليك إنجاز كل شيء اليوم،
+                        يكفي أن تبدأ بخطوة واحدة.
+                    </p>
+
+                </div>
+
+                <div class="quote-decoration">
+                    <i class="fa-solid fa-sparkles"></i>
+                </div>
+
+            </section>
+
+
+            <!-- Daily Overview -->
+            <section class="overview-section">
+
+                <div class="section-heading">
+
+                    <div>
+                        <h3>نظرة على يومك</h3>
+                        <p>تابع تقدمك بخطوات بسيطة</p>
+                    </div>
+
+                    <i class="fa-regular fa-calendar-days"></i>
+
+                </div>
+
+
+                <div class="overview-grid">
+
+                    <article class="overview-card">
+
+                        <div class="overview-icon tasks-icon">
+                            <i class="fa-solid fa-list-check"></i>
+                        </div>
+
+                        <span class="overview-number"
+                              id="tasks-count">0</span>
+
+                        <span class="overview-label">
+                            المهام اليوم
+                        </span>
+
+                    </article>
+
+
+                    <article class="overview-card">
+
+                        <div class="overview-icon completed-icon">
+                            <i class="fa-solid fa-check-double"></i>
+                        </div>
+
+                        <span class="overview-number"
+                              id="completed-count">0</span>
+
+                        <span class="overview-label">
+                            المهام المنجزة
+                        </span>
+
+                    </article>
+
+
+                    <article class="overview-card">
+
+                        <div class="overview-icon habits-icon">
+                            <i class="fa-solid fa-seedling"></i>
+                        </div>
+
+                        <span class="overview-number"
+                              id="habits-count">0</span>
+
+                        <span class="overview-label">
+                            العادات النشطة
+                        </span>
+
+                    </article>
+
+
+                    <article class="overview-card">
+
+                        <div class="overview-icon notes-icon">
+                            <i class="fa-regular fa-note-sticky"></i>
+                        </div>
+
+                        <span class="overview-number"
+                              id="notes-count">0</span>
+
+                        <span class="overview-label">
+                            ملاحظاتي
+                        </span>
+
+                    </article>
+
+                </div>
+
+            </section>
+
+
+            <!-- AI Assistant -->
+            <section class="ai-section">
+
+                <div class="section-heading">
+
+                    <div>
+                        <h3>مساعدك الذكي</h3>
+                        <p>مساحة للحوار والأفكار والدعم</p>
+                    </div>
+
+                    <span class="ai-status">
+                        <span class="status-indicator"></span>
+                        مساعدك
+                    </span>
+
+                </div>
+
+
+                <div class="ai-card">
+
+                    <div class="ai-card-top">
+
+                        <div class="ai-avatar">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        </div>
+
+                        <div class="ai-card-info">
+
+                            <h4>أنا هنا لمساعدتك</h4>
+
+                            <p>
+                                تحدث عن يومك، أهدافك أو ما يشغل تفكيرك.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+
+                    <button class="primary-button"
+                            id="open-ai-button">
+
+                        <span>ابدأ المحادثة</span>
+
+                        <i class="fa-solid fa-arrow-left"></i>
+
+                    </button>
+
+                </div>
+
+            </section>
+
+
+            <!-- Quick Access -->
+            <section class="quick-access-section">
+
+                <div class="section-heading">
+
+                    <div>
+                        <h3>مساحتك اليومية</h3>
+                        <p>كل ما تحتاجه في مكان واحد</p>
+                    </div>
+
+                </div>
+
+
+                <div class="features-grid">
+
+                    <button class="feature-card"
+                            data-page="tasks">
+
+                        <div class="feature-icon feature-tasks">
+                            <i class="fa-solid fa-list-check"></i>
+                        </div>
+
+                        <strong>مهامي</strong>
+
+                        <span>نظّم أولوياتك</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="planner">
+
+                        <div class="feature-icon feature-planner">
+                            <i class="fa-regular fa-calendar-check"></i>
+                        </div>
+
+                        <strong>منظم وقتي</strong>
+
+                        <span>خطط ليومك</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="habits">
+
+                        <div class="feature-icon feature-habits">
+                            <i class="fa-solid fa-seedling"></i>
+                        </div>
+
+                        <strong>عاداتي</strong>
+
+                        <span>ابنِ استمراريتك</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="journal">
+
+                        <div class="feature-icon feature-journal">
+                            <i class="fa-solid fa-book-open"></i>
+                        </div>
+
+                        <strong>يومياتي</strong>
+
+                        <span>اكتب أفكارك</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="wellbeing">
+
+                        <div class="feature-icon feature-wellbeing">
+                            <i class="fa-solid fa-heart"></i>
+                        </div>
+
+                        <strong>راحتي النفسية</strong>
+
+                        <span>اهتم بمشاعرك</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="achievements">
+
+                        <div class="feature-icon feature-achievements">
+                            <i class="fa-solid fa-trophy"></i>
+                        </div>
+
+                        <strong>إنجازاتي</strong>
+
+                        <span>احتفل بتقدمك</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="reminders">
+
+                        <div class="feature-icon feature-reminders">
+                            <i class="fa-regular fa-bell"></i>
+                        </div>
+
+                        <strong>تذكيراتي</strong>
+
+                        <span>لا تنسَ المهم</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="notes">
+
+                        <div class="feature-icon feature-notes">
+                            <i class="fa-regular fa-pen-to-square"></i>
+                        </div>
+
+                        <strong>ملاحظاتي</strong>
+
+                        <span>أفكارك في مكان واحد</span>
+
+                    </button>
+
+                </div>
+
+            </section>
+
+
+            <!-- Daily Progress -->
+            <section class="progress-section">
+
+                <div class="section-heading">
+
+                    <div>
+                        <h3>تقدمك اليوم</h3>
+                        <p>كل إنجاز يستحق التقدير</p>
+                    </div>
+
+                    <i class="fa-solid fa-chart-line"></i>
+
+                </div>
+
+
+                <div class="progress-card">
+
+                    <div class="progress-details">
+
+                        <span>إنجاز المهام</span>
+
+                        <strong id="progress-percentage">0%</strong>
+
+                    </div>
+
+                    <div class="progress-track">
+
+                        <div class="progress-fill"
+                             id="progress-fill"
+                             style="width: 0%;"></div>
+
+                    </div>
+
+                    <p id="progress-message">
+                        ابدأ بأول خطوة، وسنتابع تقدمك معاً.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <!-- Daily Notes -->
+            <section class="daily-reminder-section">
+
+                <div class="reminder-card">
+
+                    <div class="reminder-icon">
+                        <i class="fa-solid fa-lightbulb"></i>
+                    </div>
+
+                    <div>
+
+                        <h4>تذكير لطيف</h4>
+
+                        <p>
+                            لا تقارن بدايتك برحلة الآخرين.
+                            امنح نفسك الوقت الكافي للنمو.
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+        </main>
+
+
+        <!-- Bottom Navigation -->
+        <nav class="bottom-navigation"
+             aria-label="التنقل الرئيسي">
+
+            <button class="nav-item active"
+                    data-nav="home">
+
+                <i class="fa-solid fa-house"></i>
+                <span>الرئيسية</span>
+
+            </button>
+
+
+            <button class="nav-item"
+                    data-nav="tasks">
+
+                <i class="fa-solid fa-list-check"></i>
+                <span>مهامي</span>
+
+            </button>
+
+
+            <button class="nav-item nav-ai"
+                    data-nav="assistant">
+
+                <div class="nav-ai-icon">
+                    <i class="fa-solid fa-sparkles"></i>
+                </div>
+
+                <span>المساعد</span>
+
+            </button>
+
+
+            <button class="nav-item"
+                    data-nav="wellbeing">
+
+                <i class="fa-solid fa-heart"></i>
+                <span>راحتي</span>
+
+            </button>
+
+
+            <button class="nav-item"
+                    data-nav="profile">
+
+                <i class="fa-regular fa-user"></i>
+                <span>حسابي</span>
+
+            </button>
+
+        </nav>
+
+    </div>
+
+
+    <!-- Application JavaScript -->
+    <script src="ai_assistant.js" defer></script>
+<script src="app.js" defer></script>
+<script src="auth-gate.js" defer></script>
+  <script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js")
+      .catch(error => console.error("PWA:", error));
+  });
+}
+</script>
+</body>
+</html>

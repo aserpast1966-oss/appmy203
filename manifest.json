@@ -1,0 +1,30 @@
+
+{
+  "id": "./",
+  "name": "دعمي R | DA3MI R",
+  "short_name": "دعمي R",
+  "description": "رفيقك الذكي للدعم والتنظيم والإنجاز",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0C1B2F",
+  "theme_color": "#0C1B2F",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-const CACHE_NAME = "da3mi-r-v18";
+const CACHE_NAME = "da3mi-r-v19";
 
 const APP_FILES = [
   "./",

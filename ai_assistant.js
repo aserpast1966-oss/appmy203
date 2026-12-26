@@ -1,10 +1,9 @@
-
 /* =========================================================
    DA3MI R — AI ASSISTANT SYSTEM
-   الإصدار 3.0
-   ربط المحادثات مع Supabase Edge Function
-   Supabase Auth + Functions
-   JavaScript Vanilla
+   الإصدار 5.1
+   شاشة محادثة كاملة + دعم الصور (إصلاح: سجل نصي فقط)
+   ربط Supabase Edge Function (da3mi-ai)
+   الألوان عبر متغيرات التصميم فقط — بدون تدرجات
    ========================================================= */
 
 "use strict";
@@ -16,13 +15,22 @@ const Da3miAssistant = (() => {
     const FUNCTION_NAME = "da3mi-ai";
     const MAX_MESSAGE_LENGTH = 4000;
     const MAX_HISTORY = 20;
+    const LAYER_ID = "da3mi-ai-layer";
+
+    // إعدادات ضغط الصور
+    const COMPRESS_MAX_DIM = 1024;
+    const COMPRESS_QUALITY = 0.7;
+    const MAX_IMAGES_PER_MESSAGE = 1;
+    const IMAGE_PRIVACY_KEY = "DA3MI_R_AI_IMAGE_PRIVACY_ACK";
 
     const state = {
         chats: [],
         activeChatId: null,
         initialized: false,
         mountedRoot: null,
-        busy: false
+        busy: false,
+        pendingImages: [], // base64 strings جاهزة للإرسال
+        privacyAcknowledged: false
     };
 
     let elements = {
@@ -31,7 +39,14 @@ const Da3miAssistant = (() => {
         messages: null,
         input: null,
         send: null,
-        status: null
+        status: null,
+        counter: null,
+        drawer: null,
+        scrim: null,
+        fileInput: null,
+        attachBtn: null,
+        previewArea: null,
+        lightbox: null
     };
 
     /* =====================================================
@@ -52,6 +67,13 @@ const Da3miAssistant = (() => {
             node.textContent = String(text);
         }
 
+        return node;
+    }
+
+    function createIcon(className) {
+        const node = document.createElement("i");
+        node.className = className;
+        node.setAttribute("aria-hidden", "true");
         return node;
     }
 
@@ -86,8 +108,6 @@ const Da3miAssistant = (() => {
 
         if (label) {
             label.textContent = message;
-        } else {
-            elements.status.textContent = message;
         }
 
         elements.status.dataset.type = type;
@@ -151,6 +171,10 @@ const Da3miAssistant = (() => {
 
                             text: message.text,
 
+                            images: Array.isArray(message.images)
+                                ? message.images.filter(img => typeof img === "string")
+                                : [],
+
                             createdAt: message.createdAt ||
                                 new Date().toISOString()
                         }))
@@ -181,7 +205,40 @@ const Da3miAssistant = (() => {
                 error
             );
 
+            // إذا امتلأ التخزين، نحذف الصور من الرسائل القديمة
+            if (error.name === "QuotaExceededError") {
+                stripImagesFromOldChats();
+                try {
+                    localStorage.setItem(
+                        STORAGE_KEY,
+                        JSON.stringify(state.chats)
+                    );
+                    return true;
+                } catch {
+                    return false;
+                }
+            }
+
             return false;
+        }
+    }
+
+    function stripImagesFromOldChats() {
+        const totalMessages = state.chats.reduce(
+            (sum, chat) => sum + chat.messages.length,
+            0
+        );
+        const toStrip = Math.floor(totalMessages / 2);
+        let stripped = 0;
+
+        for (const chat of state.chats) {
+            for (const msg of chat.messages) {
+                if (stripped >= toStrip) return;
+                if (msg.images && msg.images.length > 0) {
+                    msg.images = [];
+                    stripped++;
+                }
+            }
         }
     }
 
@@ -239,7 +296,7 @@ const Da3miAssistant = (() => {
         if (!chat) return false;
 
         const accepted = window.confirm(
-            "هل تريد حذف هذه المحادثة نهائياً؟"
+            "هل تريدين حذف هذه المحادثة نهائياً؟"
         );
 
         if (!accepted) return false;
@@ -273,7 +330,200 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       4. تصميم الواجهة
+       4. ضغط الصور
+    ===================================================== */
+
+    function compressImage(file) {
+        return new Promise((resolve, reject) => {
+            if (!file.type.startsWith("image/")) {
+                reject(new Error("الملف ليس صورة."));
+                return;
+            }
+
+            const reader = new FileReader();
+
+            reader.onload = (e) => {
+                const img = new Image();
+
+                img.onload = () => {
+                    let { width, height } = img;
+
+                    if (width > COMPRESS_MAX_DIM || height > COMPRESS_MAX_DIM) {
+                        if (width > height) {
+                            height = Math.round((height * COMPRESS_MAX_DIM) / width);
+                            width = COMPRESS_MAX_DIM;
+                        } else {
+                            width = Math.round((width * COMPRESS_MAX_DIM) / height);
+                            height = COMPRESS_MAX_DIM;
+                        }
+                    }
+
+                    const canvas = document.createElement("canvas");
+                    canvas.width = width;
+                    canvas.height = height;
+
+                    const ctx = canvas.getContext("2d");
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    const dataUrl = canvas.toDataURL("image/jpeg", COMPRESS_QUALITY);
+                    resolve(dataUrl);
+                };
+
+                img.onerror = () => reject(new Error("تعذر قراءة الصورة."));
+                img.src = e.target.result;
+            };
+
+            reader.onerror = () => reject(new Error("تعذر قراءة الملف."));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function handleImageSelect(event) {
+        const file = event.target.files?.[0];
+        if (!file) return;
+
+        if (state.pendingImages.length >= MAX_IMAGES_PER_MESSAGE) {
+            showToast("يمكنك إرفاق صورة واحدة فقط في كل رسالة.");
+            event.target.value = "";
+            return;
+        }
+
+        if (file.size > 10 * 1024 * 1024) {
+            showToast("حجم الصورة كبير جداً. الحد الأقصى 10 ميغابايت.");
+            event.target.value = "";
+            return;
+        }
+
+        compressImage(file)
+            .then(base64 => {
+                state.pendingImages.push(base64);
+                renderImagePreview();
+                event.target.value = "";
+            })
+            .catch(error => {
+                console.error("Image compression error:", error);
+                showToast(error.message || "تعذر معالجة الصورة.");
+                event.target.value = "";
+            });
+    }
+
+    function renderImagePreview() {
+        if (!elements.previewArea) return;
+
+        elements.previewArea.replaceChildren();
+
+        state.pendingImages.forEach((base64, index) => {
+            const wrapper = createElement("div", "da-ai-preview-thumb");
+
+            const img = document.createElement("img");
+            img.src = base64;
+            img.alt = "معاينة الصورة المرفقة";
+
+            const removeBtn = createElement("button", "da-ai-preview-remove", "×");
+            removeBtn.type = "button";
+            removeBtn.setAttribute("aria-label", "إزالة الصورة");
+            removeBtn.addEventListener("click", () => {
+                state.pendingImages.splice(index, 1);
+                renderImagePreview();
+            });
+
+            wrapper.append(img, removeBtn);
+            elements.previewArea.appendChild(wrapper);
+        });
+    }
+
+    function showToast(message) {
+        if (typeof window.showToast === "function") {
+            window.showToast(message, "error");
+            return;
+        }
+
+        let toast = document.getElementById("da-ai-toast");
+        if (!toast) {
+            toast = createElement("div", "da-ai-toast");
+            toast.id = "da-ai-toast";
+            document.body.appendChild(toast);
+        }
+
+        toast.textContent = message;
+        toast.classList.add("visible");
+
+        clearTimeout(showToast.timer);
+        showToast.timer = setTimeout(() => {
+            toast.classList.remove("visible");
+        }, 2500);
+    }
+
+    /* =====================================================
+       5. تنبيه الخصوصية
+    ===================================================== */
+
+    function checkPrivacyAcknowledgment() {
+        try {
+            state.privacyAcknowledged =
+                localStorage.getItem(IMAGE_PRIVACY_KEY) === "true";
+        } catch {
+            state.privacyAcknowledged = false;
+        }
+    }
+
+    function showPrivacyModal(onConfirm) {
+        const scrim = createElement("div", "da-ai-privacy-scrim");
+        const modal = createElement("div", "da-ai-privacy-modal");
+
+        modal.innerHTML = `
+            <div class="da-ai-privacy-icon">
+                <i class="fa-solid fa-shield-halved"></i>
+            </div>
+            <h3>تنبيه خصوصية الصور</h3>
+            <p>
+                الصور التي ترفقينها تُرسل إلى خدمة خارجية (Groq) لتحليلها،
+                ولا تُخزَّن على خوادمنا.
+                <br><br>
+                <strong>لا ترفقي صوراً تحتوي على:</strong>
+                <br>• معلومات شخصية حساسة (هوية، بطاقات، وثائق)
+                <br>• صور طبية أو خاصة جداً
+                <br>• صور لأشخاص دون موافقتهم
+            </p>
+            <div class="da-ai-privacy-actions">
+                <button class="da-ai-privacy-cancel" type="button">إلغاء</button>
+                <button class="da-ai-privacy-confirm" type="button">فهمت، تابعي</button>
+            </div>
+        `;
+
+        scrim.appendChild(modal);
+        document.body.appendChild(scrim);
+
+        scrim.offsetHeight;
+        scrim.classList.add("open");
+
+        const cancelBtn = modal.querySelector(".da-ai-privacy-cancel");
+        const confirmBtn = modal.querySelector(".da-ai-privacy-confirm");
+
+        cancelBtn.addEventListener("click", () => {
+            scrim.remove();
+        });
+
+        confirmBtn.addEventListener("click", () => {
+            try {
+                localStorage.setItem(IMAGE_PRIVACY_KEY, "true");
+            } catch {}
+            state.privacyAcknowledged = true;
+            scrim.remove();
+            if (onConfirm) onConfirm();
+        });
+
+        scrim.addEventListener("click", (e) => {
+            if (e.target === scrim) scrim.remove();
+        });
+    }
+
+    function triggerImagePicker() {
+        showToast("ميزة تحليل الصور ستُفعَّل قريباً 🌿 المساعد الآن يرد على النصوص.");
+    }
+
+    /* =====================================================
+       6. التصميم (متغيرات فقط)
     ===================================================== */
 
     function installStyles() {
@@ -284,109 +534,446 @@ const Da3miAssistant = (() => {
 
         style.textContent = `
 
-        .da-ai {
-            display: grid;
-            gap: 16px;
-            width: 100%;
-            min-width: 0;
-            direction: rtl;
-            color: var(--text-primary, #172b3b);
+        :root {
+            --da-danger: #E5A09A;
         }
 
-        .da-ai *,
-        .da-ai *::before,
-        .da-ai *::after {
+        .da-ai-layer {
+            position: fixed;
+            inset: 0;
+            z-index: 4000;
+            display: flex;
+            flex-direction: column;
+            background: var(--navy-900, #0B2B29);
+            color: var(--text-primary, #F1F6F3);
+            direction: rtl;
+            font-family: inherit;
+        }
+
+        .da-ai-layer *,
+        .da-ai-layer *::before,
+        .da-ai-layer *::after {
             box-sizing: border-box;
         }
 
-        .da-ai-header {
+        .da-ai-topbar {
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            flex-wrap: wrap;
+            gap: 10px;
+            padding:
+                calc(10px + env(safe-area-inset-top))
+                14px 10px;
+            background: var(--navy-950, #071F1D);
+            border-bottom: 1px solid var(--border, rgba(241,246,243,.09));
         }
 
-        .da-ai-brand {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .da-ai-logo {
-            width: 48px;
-            height: 48px;
+        .da-ai-iconbtn {
+            width: 40px;
+            height: 40px;
             flex-shrink: 0;
-            border-radius: 16px;
-            display: grid;
-            place-items: center;
-            color: #fff;
-            background: linear-gradient(135deg,#28784d,#174b37);
-            font-size: 22px;
-            box-shadow: 0 7px 18px #1c70402a;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 13px;
+            background: var(--navy-800, #123836);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
+            color: var(--green-700, #8FE3CF);
+            font-size: 15px;
+            transition: transform .18s ease;
         }
 
-        .da-ai-brand h3 {
-            margin: 0 0 4px;
-            font-size: 18px;
-            color: var(--text-primary, #172b3b);
+        .da-ai-iconbtn:active {
+            transform: scale(.92);
         }
 
-        .da-ai-brand p {
-            margin: 0;
-            color: var(--text-secondary, #777);
-            font-size: 12px;
+        .da-ai-avatar {
+            width: 42px;
+            height: 42px;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 14px;
+            background: var(--gold-500, #E3C078);
+            color: var(--navy-950, #071F1D);
+            font-size: 17px;
+        }
+
+        .da-ai-topinfo {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .da-ai-topinfo strong {
+            display: block;
+            color: var(--text-primary, #F1F6F3);
+            font-size: 15px;
+            font-weight: 800;
         }
 
         .da-ai-status {
             display: flex;
             align-items: center;
-            gap: 7px;
-            padding: 8px 11px;
-            border-radius: 30px;
-            background: #fff3df;
-            color: #96651d;
-            font-size: 12px;
-        }
-
-        .da-ai-status[data-type="error"] {
-            background: #fff0ef;
-            color: #a53e38;
-        }
-
-        .da-ai-status[data-type="success"] {
-            background: #e8f4ec;
-            color: #267347;
+            gap: 6px;
+            margin-top: 2px;
+            color: var(--text-secondary, #A3BFB5);
+            font-size: 11px;
         }
 
         .da-ai-status-dot {
-            width: 8px;
-            height: 8px;
+            width: 7px;
+            height: 7px;
             flex-shrink: 0;
             border-radius: 50%;
-            background: #d99a37;
+            background: var(--gold-500, #E3C078);
         }
 
-        .da-ai-layout {
+        .da-ai-status[data-type="success"] .da-ai-status-dot {
+            background: var(--green-700, #8FE3CF);
+        }
+
+        .da-ai-status[data-type="error"] .da-ai-status-dot {
+            background: var(--da-danger, #E5A09A);
+        }
+
+        .da-ai-messages {
+            flex: 1;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding: 16px 14px 10px;
+            background: var(--navy-900, #0B2B29);
+        }
+
+        .da-ai-welcome {
+            margin: auto;
             display: grid;
-            grid-template-columns: minmax(0, 1fr);
-            gap: 14px;
+            gap: 10px;
+            justify-items: center;
+            padding: 20px;
+            text-align: center;
+            color: var(--text-secondary, #A3BFB5);
+            line-height: 1.9;
         }
 
-        .da-ai-sidebar,
-        .da-ai-main {
-            min-width: 0;
-            background: var(--white, #fff);
-            border: 1px solid var(--border-color, #e8e8e8);
-            border-radius: 19px;
+        .da-ai-welcome-icon {
+            width: 70px;
+            height: 70px;
+            display: grid;
+            place-items: center;
+            border-radius: 24px;
+            background: var(--navy-800, #123836);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
+            color: var(--gold-400, #F0D69A);
+            font-size: 27px;
+        }
+
+        .da-ai-welcome strong {
+            color: var(--text-primary, #F1F6F3);
+            font-size: 17px;
+        }
+
+        .da-ai-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            justify-content: center;
+            margin-top: 6px;
+        }
+
+        .da-ai-chip {
+            padding: 9px 13px;
+            border-radius: 999px;
+            background: var(--navy-800, #123836);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
+            color: var(--green-700, #8FE3CF);
+            font-size: 12.5px;
+            font-weight: 700;
+            transition: transform .18s ease;
+        }
+
+        .da-ai-chip:active {
+            transform: scale(.95);
+        }
+
+        .da-ai-message {
+            max-width: 86%;
+            padding: 13px 15px;
+            border-radius: 18px;
+            font-size: 16.5px;
+            line-height: 1.9;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+        }
+
+        .da-ai-message.user {
+            align-self: flex-end;
+            background: var(--navy-700, #1B4744);
+            color: var(--text-primary, #F1F6F3);
+            border-bottom-left-radius: 6px;
+        }
+
+        .da-ai-message.assistant {
+            align-self: flex-start;
+            background: var(--green-100, #16403C);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
+            color: var(--text-primary, #F1F6F3);
+            border-bottom-right-radius: 6px;
+        }
+
+        .da-ai-message.system {
+            align-self: stretch;
+            padding: 11px 14px;
+            border: 1px dashed var(--da-danger, #E5A09A);
+            border-radius: 14px;
+            background: transparent;
+            color: var(--da-danger, #E5A09A);
+            font-size: 13px;
+            line-height: 1.8;
+            text-align: center;
+        }
+
+        .da-ai-message time {
+            display: block;
+            margin-top: 7px;
+            color: var(--text-light, #7FA096);
+            font-size: 10.5px;
+        }
+
+        .da-ai-message-image {
+            display: block;
+            max-width: 100%;
+            max-height: 220px;
+            border-radius: 12px;
+            margin-bottom: 8px;
+            cursor: pointer;
+            border: 1px solid var(--border, rgba(241,246,243,.09));
+        }
+
+        .da-ai-message-image:active {
+            opacity: .85;
+        }
+
+        .da-ai-typing {
+            align-self: flex-start;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 12px 16px;
+            border-radius: 18px;
+            background: var(--green-100, #16403C);
+            color: var(--green-700, #8FE3CF);
+            font-size: 13px;
+        }
+
+        .da-ai-typing .dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--green-700, #8FE3CF);
+            animation: daAiPulse 1s infinite alternate;
+        }
+
+        .da-ai-typing .dot:nth-child(2) {
+            animation-delay: .2s;
+        }
+
+        .da-ai-typing .dot:nth-child(3) {
+            animation-delay: .4s;
+        }
+
+        @keyframes daAiPulse {
+            from {
+                opacity: .3;
+                transform: translateY(0);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(-4px);
+            }
+        }
+
+        .da-ai-composer {
+            display: grid;
+            gap: 9px;
+            padding:
+                10px 12px
+                calc(10px + env(safe-area-inset-bottom));
+            background: var(--navy-950, #071F1D);
+            border-top: 1px solid var(--border, rgba(241,246,243,.09));
+        }
+
+        .da-ai-preview-area {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            padding: 4px 0;
+        }
+
+        .da-ai-preview-thumb {
+            position: relative;
+            flex-shrink: 0;
+            width: 72px;
+            height: 72px;
+            border-radius: 12px;
             overflow: hidden;
+            border: 1px solid var(--border, rgba(241,246,243,.09));
         }
 
-        .da-ai-sidebar {
-            padding: 14px;
+        .da-ai-preview-thumb img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
         }
 
-        .da-ai-sidebar-title {
+        .da-ai-preview-remove {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: rgba(0,0,0,.7);
+            color: #fff;
+            border: 0;
+            font-size: 14px;
+            line-height: 1;
+            cursor: pointer;
+            display: grid;
+            place-items: center;
+        }
+
+        .da-ai-input-row {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+        }
+
+        .da-ai-input {
+            flex: 1;
+            min-width: 0;
+            min-height: 48px;
+            max-height: 140px;
+            overflow-y: auto;
+            padding: 12px 14px;
+            border: 1px solid var(--border, rgba(241,246,243,.09));
+            border-radius: 16px;
+            background: var(--navy-800, #123836);
+            color: var(--text-primary, #F1F6F3);
+            font: inherit;
+            font-size: 16px;
+            line-height: 1.6;
+            outline: none;
+            resize: none;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .da-ai-input:focus {
+            border-color: var(--green-600, #2E9E83);
+        }
+
+        .da-ai-attach {
+            width: 48px;
+            height: 48px;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 14px;
+            background: var(--navy-800, #123836);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
+            color: var(--green-700, #8FE3CF);
+            font-size: 18px;
+            transition: transform .18s ease;
+        }
+
+        .da-ai-attach:active {
+            transform: scale(.92);
+        }
+
+        .da-ai-attach:disabled {
+            opacity: .4;
+            cursor: not-allowed;
+        }
+
+        .da-ai-composer-row {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+        }
+
+        .da-ai-counter {
+            flex: 1;
+            color: var(--text-light, #7FA096);
+            font-size: 10.5px;
+        }
+
+        .da-ai-send {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 48px;
+            padding: 0 20px;
+            border-radius: 15px;
+            background: var(--gold-500, #E3C078);
+            color: var(--navy-950, #071F1D);
+            font-size: 14px;
+            font-weight: 800;
+            transition: transform .18s ease, opacity .18s ease;
+        }
+
+        .da-ai-send:active {
+            transform: scale(.97);
+        }
+
+        .da-ai-send:disabled {
+            opacity: .5;
+            cursor: not-allowed;
+        }
+
+        .da-ai-scrim {
+            position: fixed;
+            inset: 0;
+            z-index: 4100;
+            background: rgba(4, 16, 15, .55);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .25s ease;
+        }
+
+        .da-ai-scrim.open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .da-ai-drawer {
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            right: 0;
+            z-index: 4200;
+            width: min(320px, 86%);
+            display: flex;
+            flex-direction: column;
+            padding:
+                calc(14px + env(safe-area-inset-top))
+                14px
+                calc(14px + env(safe-area-inset-bottom));
+            background: var(--navy-950, #071F1D);
+            border-left: 1px solid var(--border, rgba(241,246,243,.09));
+            transform: translateX(100%);
+            transition: transform .28s cubic-bezier(.2,.8,.2,1);
+        }
+
+        .da-ai-drawer.open {
+            transform: translateX(0);
+        }
+
+        .da-ai-drawer-head {
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -394,305 +981,233 @@ const Da3miAssistant = (() => {
             margin-bottom: 12px;
         }
 
-        .da-ai-sidebar-title strong {
-            font-size: 14px;
+        .da-ai-drawer-head strong {
+            color: var(--text-primary, #F1F6F3);
+            font-size: 15px;
         }
 
-        .da-ai-new,
-        .da-ai-send {
-            border: 0;
-            border-radius: 11px;
-            padding: 10px 14px;
-            color: #fff;
-            background: var(--green-600, #368957);
-            font: inherit;
-            cursor: pointer;
-            transition: transform .15s ease, opacity .15s ease;
+        .da-ai-new {
+            padding: 9px 13px;
+            border-radius: 12px;
+            background: var(--green-600, #2E9E83);
+            color: #FFFFFF;
+            font-size: 12.5px;
+            font-weight: 700;
+            transition: transform .18s ease;
         }
 
-        .da-ai-new:active,
-        .da-ai-send:active {
-            transform: scale(.97);
+        .da-ai-new:active {
+            transform: scale(.96);
         }
 
         .da-ai-chat-list {
-            display: grid;
-            gap: 7px;
-            max-height: 230px;
+            flex: 1;
             overflow-y: auto;
+            display: grid;
+            gap: 8px;
+            align-content: start;
         }
 
         .da-ai-chat-entry {
             display: flex;
             align-items: center;
-            gap: 7px;
-            width: 100%;
-            padding: 9px;
-            border: 1px solid transparent;
-            border-radius: 11px;
-            background: var(--cream-50, #fafaf8);
-            color: var(--text-primary, #172b3b);
+            gap: 6px;
+            padding: 10px;
+            border-radius: 13px;
+            background: var(--navy-800, #123836);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
         }
 
         .da-ai-chat-entry.active {
-            border-color: var(--green-600, #368957);
-            background: var(--green-100, #e8f4ec);
+            border-color: var(--green-600, #2E9E83);
         }
 
         .da-ai-open-chat {
             flex: 1;
             min-width: 0;
-            padding: 3px;
             overflow: hidden;
-            border: 0;
             background: transparent;
-            color: inherit;
+            color: var(--text-primary, #F1F6F3);
+            font: inherit;
+            font-size: 13px;
             text-align: right;
             text-overflow: ellipsis;
             white-space: nowrap;
-            font: inherit;
-            font-size: 13px;
-            cursor: pointer;
         }
 
         .da-ai-delete {
+            width: 32px;
+            height: 32px;
             flex-shrink: 0;
-            border: 0;
-            padding: 5px 8px;
-            border-radius: 8px;
-            color: #b63d36;
+            border-radius: 10px;
             background: transparent;
-            cursor: pointer;
-            font-size: 19px;
+            color: var(--da-danger, #E5A09A);
+            font-size: 17px;
         }
 
-        .da-ai-delete:active {
-            background: #fff0ef;
-        }
-
-        .da-ai-main {
-            display: flex;
-            flex-direction: column;
-            min-height: 450px;
-        }
-
-        .da-ai-main-top {
-            padding: 14px 16px;
-            border-bottom: 1px solid var(--border-color, #eee);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-        }
-
-        .da-ai-main-top strong {
-            font-size: 14px;
-        }
-
-        .da-ai-main-top small {
-            color: var(--text-secondary, #888);
-        }
-
-        .da-ai-messages {
-            flex: 1;
-            min-height: 280px;
-            max-height: 460px;
-            overflow-y: auto;
-            padding: 16px;
-            display: flex;
-            flex-direction: column;
-            gap: 13px;
-            background: var(--cream-50, #fbfaf7);
-        }
-
-        .da-ai-welcome {
-            margin: auto;
-            max-width: 330px;
-            padding: 20px 10px;
-            text-align: center;
-            color: var(--text-secondary, #777);
-            line-height: 1.9;
-        }
-
-        .da-ai-welcome-icon {
-            width: 64px;
-            height: 64px;
-            margin: 0 auto 13px;
-            display: grid;
-            place-items: center;
-            border-radius: 22px;
-            background: var(--green-100, #e8f4ec);
-            color: var(--green-700, #267347);
-            font-size: 27px;
-        }
-
-        .da-ai-welcome strong {
-            color: var(--text-primary, #172b3b);
-        }
-
-        .da-ai-message {
-            max-width: 88%;
-            padding: 12px 14px;
-            border-radius: 15px;
-            line-height: 1.8;
-            overflow-wrap: anywhere;
-            font-size: 14px;
-        }
-
-        .da-ai-message.user {
-            align-self: flex-start;
-            color: #fff;
-            background: var(--navy-800, #23394e);
-            border-bottom-right-radius: 4px;
-        }
-
-        .da-ai-message.assistant {
-            align-self: flex-end;
-            color: #183c2b;
-            background: #e8f4ec;
-            border: 1px solid #d5e9db;
-            border-bottom-left-radius: 4px;
-        }
-
-        .da-ai-message.system {
-            align-self: center;
-            width: 100%;
-            max-width: 100%;
-            color: #805c24;
-            background: #fff3df;
-            border: 1px solid #f1dfbf;
-            font-size: 12px;
-        }
-
-        .da-ai-message time {
-            display: block;
-            margin-top: 6px;
-            opacity: .65;
-            font-size: 10px;
-        }
-
-        .da-ai-composer {
-            padding: 13px;
-            display: grid;
-            gap: 9px;
-            border-top: 1px solid var(--border-color, #eee);
-            background: var(--white, #fff);
-        }
-
-        .da-ai-input {
-            width: 100%;
-            min-height: 90px;
-            max-height: 200px;
-            resize: vertical;
-            padding: 12px;
-            border: 1px solid var(--border-color, #ddd);
-            border-radius: 13px;
-            background: var(--cream-50, #fff);
-            color: var(--text-primary, #172b3b);
-            font: inherit;
-            line-height: 1.7;
-            outline: none;
-            user-select: text;
-            -webkit-user-select: text;
-        }
-
-        .da-ai-input:focus {
-            border-color: var(--green-600, #368957);
-            box-shadow: 0 0 0 3px #36895718;
-        }
-
-        .da-ai-composer-bottom {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-
-        .da-ai-composer-bottom small {
-            color: var(--text-secondary, #888);
+        .da-ai-privacy {
+            margin-top: 12px;
+            color: var(--text-light, #7FA096);
             font-size: 11px;
-        }
-
-        .da-ai-send:disabled,
-        .da-ai-new:disabled {
-            opacity: .55;
-            cursor: not-allowed;
+            line-height: 1.8;
         }
 
         .da-ai-empty-history {
             padding: 12px;
+            color: var(--text-secondary, #A3BFB5);
+            font-size: 12px;
             text-align: center;
-            color: var(--text-secondary, #888);
-            font-size: 12px;
         }
 
-        .da-ai-privacy {
-            padding: 12px;
+        .da-ai-lightbox {
+            position: fixed;
+            inset: 0;
+            z-index: 5000;
+            background: rgba(0,0,0,.92);
+            display: grid;
+            place-items: center;
+            padding: 20px;
+            cursor: pointer;
+        }
+
+        .da-ai-lightbox img {
+            max-width: 100%;
+            max-height: 90vh;
+            object-fit: contain;
             border-radius: 12px;
-            background: var(--green-100, #e8f4ec);
-            color: var(--green-700, #267347);
-            font-size: 12px;
-            line-height: 1.8;
         }
 
-        .da-ai-typing {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            color: #267347;
-            font-size: 13px;
-        }
-
-        .da-ai-typing span {
-            width: 6px;
-            height: 6px;
+        .da-ai-lightbox-close {
+            position: absolute;
+            top: calc(12px + env(safe-area-inset-top));
+            left: 12px;
+            width: 42px;
+            height: 42px;
             border-radius: 50%;
-            background: #368957;
-            animation: daAiPulse 1s infinite alternate;
+            background: rgba(255,255,255,.15);
+            border: 0;
+            color: #fff;
+            font-size: 18px;
+            cursor: pointer;
         }
 
-        .da-ai-typing span:nth-child(2) {
-            animation-delay: .2s;
+        .da-ai-privacy-scrim {
+            position: fixed;
+            inset: 0;
+            z-index: 6000;
+            background: rgba(0,0,0,.7);
+            display: grid;
+            place-items: center;
+            padding: 20px;
+            opacity: 0;
+            transition: opacity .25s ease;
         }
 
-        .da-ai-typing span:nth-child(3) {
-            animation-delay: .4s;
+        .da-ai-privacy-scrim.open {
+            opacity: 1;
         }
 
-        @keyframes daAiPulse {
-            from { opacity: .3; transform: translateY(0); }
-            to { opacity: 1; transform: translateY(-4px); }
+        .da-ai-privacy-modal {
+            width: 100%;
+            max-width: 360px;
+            padding: 24px 20px;
+            border-radius: 20px;
+            background: var(--navy-800, #123836);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
+            text-align: center;
         }
 
-        @media (min-width: 700px) {
-            .da-ai-layout {
-                grid-template-columns: 220px minmax(0, 1fr);
-                align-items: stretch;
-            }
-
-            .da-ai-sidebar {
-                grid-column: 2;
-                grid-row: 1;
-            }
-
-            .da-ai-main {
-                grid-column: 1;
-                grid-row: 1;
-            }
-
-            .da-ai-chat-list {
-                max-height: 350px;
-            }
+        .da-ai-privacy-icon {
+            width: 56px;
+            height: 56px;
+            margin: 0 auto 14px;
+            border-radius: 50%;
+            background: var(--gold-500, #E3C078);
+            color: var(--navy-950, #071F1D);
+            display: grid;
+            place-items: center;
+            font-size: 24px;
         }
 
-        @media (max-width: 390px) {
-            .da-ai-status {
-                font-size: 10px;
+        .da-ai-privacy-modal h3 {
+            color: var(--text-primary, #F1F6F3);
+            font-size: 17px;
+            margin: 0 0 10px;
+        }
+
+        .da-ai-privacy-modal p {
+            color: var(--text-secondary, #A3BFB5);
+            font-size: 13px;
+            line-height: 1.8;
+            margin: 0 0 18px;
+        }
+
+        .da-ai-privacy-modal strong {
+            color: var(--text-primary, #F1F6F3);
+        }
+
+        .da-ai-privacy-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .da-ai-privacy-cancel,
+        .da-ai-privacy-confirm {
+            padding: 11px;
+            border-radius: 12px;
+            border: 0;
+            font: inherit;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .da-ai-privacy-cancel {
+            background: var(--navy-700, #1B4744);
+            color: var(--text-primary, #F1F6F3);
+        }
+
+        .da-ai-privacy-confirm {
+            background: var(--gold-500, #E3C078);
+            color: var(--navy-950, #071F1D);
+        }
+
+        .da-ai-toast {
+            position: fixed;
+            bottom: calc(100px + env(safe-area-inset-bottom));
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            padding: 11px 18px;
+            border-radius: 12px;
+            background: var(--navy-700, #1B4744);
+            color: var(--text-primary, #F1F6F3);
+            font-size: 13px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .2s ease, transform .2s ease;
+            z-index: 7000;
+            max-width: 85%;
+            text-align: center;
+        }
+
+        .da-ai-toast.visible {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .da-ai-drawer,
+            .da-ai-scrim,
+            .da-ai-send,
+            .da-ai-chip,
+            .da-ai-iconbtn,
+            .da-ai-privacy-scrim {
+                transition: none !important;
             }
 
-            .da-ai-message {
-                max-width: 95%;
+            .da-ai-typing .dot {
+                animation: none !important;
             }
         }
 
@@ -702,28 +1217,31 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       5. إنشاء واجهة المساعد
+       7. بناء شاشة المحادثة الكاملة
     ===================================================== */
 
-    function buildInterface() {
-        const wrapper = createElement("div", "da-ai");
+    function buildLayer() {
+        const layer = createElement("div", "da-ai-layer");
+        layer.id = LAYER_ID;
 
-        const header = createElement("div", "da-ai-header");
-        const brand = createElement("div", "da-ai-brand");
-        const logo = createElement("div", "da-ai-logo", "✦");
+        const topbar = createElement("div", "da-ai-topbar");
 
-        const brandText = createElement("div");
+        const back = createElement("button", "da-ai-iconbtn");
+        back.type = "button";
+        back.setAttribute("aria-label", "العودة إلى التطبيق");
+        back.appendChild(createIcon("fa-solid fa-arrow-right"));
+        back.addEventListener("click", closeAndGoHome);
 
-        brandText.append(
-            createElement("h3", "", "دعمي الذكي"),
-            createElement(
-                "p",
-                "",
-                "مساحة للحوار وتنظيم الأفكار"
-            )
+        const avatar = createElement("div", "da-ai-avatar");
+        avatar.appendChild(
+            createIcon("fa-solid fa-wand-magic-sparkles")
         );
 
-        brand.append(logo, brandText);
+        const topInfo = createElement("div", "da-ai-topinfo");
+
+        topInfo.appendChild(
+            createElement("strong", "", "مساعدك الذكي")
+        );
 
         const status = createElement("div", "da-ai-status");
         status.append(
@@ -735,17 +1253,127 @@ const Da3miAssistant = (() => {
             )
         );
 
-        header.append(brand, status);
+        topInfo.appendChild(status);
 
-        const layout = createElement("div", "da-ai-layout");
-        const sidebar = createElement("aside", "da-ai-sidebar");
+        const chatsButton = createElement(
+            "button",
+            "da-ai-iconbtn"
+        );
+        chatsButton.type = "button";
+        chatsButton.setAttribute(
+            "aria-label",
+            "سجل المحادثات"
+        );
+        chatsButton.appendChild(
+            createIcon("fa-regular fa-comments")
+        );
+        chatsButton.addEventListener("click", () => {
+            toggleDrawer();
+        });
 
-        const sidebarTitle = createElement(
+        topbar.append(back, avatar, topInfo, chatsButton);
+
+        const messages = createElement(
             "div",
-            "da-ai-sidebar-title"
+            "da-ai-messages"
+        );
+        messages.setAttribute("role", "log");
+        messages.setAttribute("aria-live", "polite");
+
+        const composer = createElement(
+            "div",
+            "da-ai-composer"
         );
 
-        sidebarTitle.append(
+        const previewArea = createElement("div", "da-ai-preview-area");
+
+        const inputRow = createElement("div", "da-ai-input-row");
+
+        const input = createElement(
+            "textarea",
+            "da-ai-input"
+        );
+        input.placeholder = "اكتبي رسالتك هنا...";
+        input.setAttribute("aria-label", "نص الرسالة");
+        input.setAttribute(
+            "maxlength",
+            String(MAX_MESSAGE_LENGTH)
+        );
+
+        input.addEventListener("input", () => {
+            input.style.height = "auto";
+            input.style.height =
+                Math.min(input.scrollHeight, 140) + "px";
+
+            if (elements.counter) {
+                elements.counter.textContent =
+                    `${input.value.length}/${MAX_MESSAGE_LENGTH}`;
+            }
+        });
+
+        input.addEventListener("keydown", event => {
+            if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+            }
+        });
+
+        const attachBtn = createElement(
+            "button",
+            "da-ai-attach"
+        );
+        attachBtn.type = "button";
+        attachBtn.setAttribute("aria-label", "إرفاق صورة");
+        attachBtn.appendChild(createIcon("fa-solid fa-paperclip"));
+        attachBtn.addEventListener("click", triggerImagePicker);
+
+        const fileInput = document.createElement("input");
+        fileInput.type = "file";
+        fileInput.accept = "image/jpeg,image/png,image/webp";
+        fileInput.style.display = "none";
+        fileInput.addEventListener("change", handleImageSelect);
+
+        inputRow.append(input, attachBtn, fileInput);
+
+        const row = createElement(
+            "div",
+            "da-ai-composer-row"
+        );
+
+        const counter = createElement(
+            "small",
+            "da-ai-counter",
+            `0/${MAX_MESSAGE_LENGTH}`
+        );
+
+        const send = createElement(
+            "button",
+            "da-ai-send"
+        );
+        send.type = "button";
+        send.append(
+            createElement("span", "", "إرسال"),
+            createIcon("fa-solid fa-paper-plane")
+        );
+
+        send.addEventListener("click", sendMessage);
+
+        row.append(counter, send);
+        composer.append(previewArea, inputRow, row);
+
+        const scrim = createElement("div", "da-ai-scrim");
+        scrim.addEventListener("click", () => {
+            toggleDrawer(false);
+        });
+
+        const drawer = createElement("div", "da-ai-drawer");
+
+        const drawerHead = createElement(
+            "div",
+            "da-ai-drawer-head"
+        );
+
+        drawerHead.appendChild(
             createElement("strong", "", "محادثاتي")
         );
 
@@ -754,99 +1382,119 @@ const Da3miAssistant = (() => {
             "da-ai-new",
             "＋ محادثة جديدة"
         );
-
         newButton.type = "button";
-
         newButton.addEventListener("click", () => {
             if (state.busy) return;
 
             createChat();
             render();
+            toggleDrawer(false);
 
             if (elements.input) elements.input.focus();
         });
 
-        sidebarTitle.appendChild(newButton);
+        drawerHead.appendChild(newButton);
 
-        const chatList = createElement("div", "da-ai-chat-list");
-
-        const main = createElement("section", "da-ai-main");
-        const mainTop = createElement("div", "da-ai-main-top");
-
-        mainTop.append(
-            createElement("strong", "", "المحادثة"),
-            createElement("small", "", "DA3MI R")
-        );
-
-        const messages = createElement("div", "da-ai-messages");
-        const composer = createElement("div", "da-ai-composer");
-
-        const input = createElement("textarea", "da-ai-input");
-        input.placeholder = "اكتبي رسالتك هنا...";
-        input.setAttribute("aria-label", "نص الرسالة");
-        input.setAttribute("maxlength", String(MAX_MESSAGE_LENGTH));
-
-        const composerBottom = createElement(
+        const chatList = createElement(
             "div",
-            "da-ai-composer-bottom"
+            "da-ai-chat-list"
         );
-
-        composerBottom.append(
-            createElement(
-                "small",
-                "",
-                "لا ترسلي كلمات المرور أو المعلومات الحساسة."
-            )
-        );
-
-        const send = createElement(
-            "button",
-            "da-ai-send",
-            "إرسال الرسالة"
-        );
-
-        send.type = "button";
-        composerBottom.appendChild(send);
-
-        composer.append(input, composerBottom);
-        main.append(mainTop, messages, composer);
-        sidebar.append(sidebarTitle, chatList);
-        layout.append(sidebar, main);
 
         const privacy = createElement(
             "div",
             "da-ai-privacy",
-            "تُرسل الرسائل إلى خدمة دعمي عبر اتصال آمن عند الإرسال. تُحفظ نسخة من المحادثات على هذا الجهاز. لا تكتبي كلمات المرور أو المعلومات الشخصية الحساسة."
+            "تُحفظ المحادثات على هذا الجهاز، وتُرسل الرسائل عند الإرسال فقط عبر اتصال آمن بخدمة دعمي. لا تكتبي كلمات مرور أو معلومات حساسة."
         );
 
-        wrapper.append(header, layout, privacy);
+        drawer.append(drawerHead, chatList, privacy);
+
+        layer.append(topbar, messages, composer, scrim, drawer);
 
         elements = {
-            root: wrapper,
+            root: layer,
             chatList,
             messages,
             input,
             send,
-            status
+            status,
+            counter,
+            drawer,
+            scrim,
+            fileInput,
+            attachBtn,
+            previewArea,
+            lightbox: null
         };
 
-        send.addEventListener("click", sendMessage);
+        return layer;
+    }
 
-        input.addEventListener("keydown", event => {
-            if (
-                event.key === "Enter" &&
-                !event.shiftKey
-            ) {
-                event.preventDefault();
-                sendMessage();
-            }
-        });
+    function toggleDrawer(force) {
+        if (!elements.drawer || !elements.scrim) return;
 
-        return wrapper;
+        const open = typeof force === "boolean"
+            ? force
+            : !elements.drawer.classList.contains("open");
+
+        elements.drawer.classList.toggle("open", open);
+        elements.scrim.classList.toggle("open", open);
+    }
+
+    function closeAndGoHome() {
+        const layer = document.getElementById(LAYER_ID);
+
+        if (layer) layer.remove();
+
+        document.body.style.overflow = "";
+
+        const back = document.querySelector(
+            "#dynamic-page .back-button"
+        );
+
+        if (back) {
+            back.click();
+        }
     }
 
     /* =====================================================
-       6. عرض الرسائل
+       8. Lightbox للصور
+    ===================================================== */
+
+    function openImageLightbox(src) {
+        closeImageLightbox();
+
+        const lb = createElement("div", "da-ai-lightbox");
+        lb.setAttribute("role", "dialog");
+        lb.setAttribute("aria-label", "معاينة الصورة");
+
+        const closeBtn = createElement("button", "da-ai-lightbox-close");
+        closeBtn.type = "button";
+        closeBtn.setAttribute("aria-label", "إغلاق");
+        closeBtn.appendChild(createIcon("fa-solid fa-xmark"));
+
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = "صورة بحجم كامل";
+
+        closeBtn.addEventListener("click", closeImageLightbox);
+        lb.addEventListener("click", (e) => {
+            if (e.target === lb) closeImageLightbox();
+        });
+
+        lb.append(closeBtn, img);
+        document.body.appendChild(lb);
+        elements.lightbox = lb;
+    }
+
+    function closeImageLightbox() {
+        if (elements.lightbox) {
+            elements.lightbox.remove();
+            elements.lightbox = null;
+        }
+    }
+
+    /* =====================================================
+       9. عرض الرسائل
     ===================================================== */
 
     function renderMessages() {
@@ -863,25 +1511,62 @@ const Da3miAssistant = (() => {
                 "da-ai-welcome"
             );
 
+            const icon = createElement(
+                "div",
+                "da-ai-welcome-icon"
+            );
+            icon.appendChild(
+                createIcon("fa-solid fa-wand-magic-sparkles")
+            );
+
             welcome.append(
-                createElement(
-                    "div",
-                    "da-ai-welcome-icon",
-                    "✦"
-                ),
+                icon,
                 createElement(
                     "strong",
                     "",
-                    "مرحباً بك في دعمي R"
+                    "مساعدك الذكي جاهز للإصغاء"
                 ),
                 createElement(
                     "p",
                     "",
-                    "ابدئي محادثة جديدة واكتبي أفكارك. يمكنك العودة إلى محادثاتك لاحقاً."
+                    "تحدثي عن يومك وأهدافك وما يشغلك، أو أرفقي صورة لأسألك عنها."
                 )
             );
 
+            const chips = createElement(
+                "div",
+                "da-ai-chips"
+            );
+
+            [
+                "نظّم لي يومي خطوة بخطوة",
+                "أشعر بتعب اليوم، ماذا أفعل؟",
+                "ساعدني على تحديد أولوياتي"
+            ].forEach(text => {
+                const chip = createElement(
+                    "button",
+                    "da-ai-chip",
+                    text
+                );
+
+                chip.type = "button";
+
+                chip.addEventListener("click", () => {
+                    if (!elements.input) return;
+
+                    elements.input.value = text;
+                    elements.input.dispatchEvent(
+                        new Event("input")
+                    );
+                    elements.input.focus();
+                });
+
+                chips.appendChild(chip);
+            });
+
+            welcome.appendChild(chips);
             container.appendChild(welcome);
+
             return;
         }
 
@@ -899,21 +1584,33 @@ const Da3miAssistant = (() => {
                 `da-ai-message ${role}`
             );
 
-            const messageText = createElement(
-                "div",
-                "",
-                message.text
+            if (Array.isArray(message.images) && message.images.length > 0) {
+                message.images.forEach(imgSrc => {
+                    const img = document.createElement("img");
+                    img.className = "da-ai-message-image";
+                    img.src = imgSrc;
+                    img.alt = "صورة مرفقة";
+                    img.addEventListener("click", () => {
+                        openImageLightbox(imgSrc);
+                    });
+                    bubble.appendChild(img);
+                });
+            }
+
+            if (message.text) {
+                const textDiv = createElement("div", "", message.text);
+                textDiv.style.whiteSpace = "pre-wrap";
+                bubble.appendChild(textDiv);
+            }
+
+            bubble.appendChild(
+                createElement(
+                    "time",
+                    "",
+                    formatTime(message.createdAt)
+                )
             );
 
-            messageText.style.whiteSpace = "pre-wrap";
-
-            const time = createElement(
-                "time",
-                "",
-                formatTime(message.createdAt)
-            );
-
-            bubble.append(messageText, time);
             container.appendChild(bubble);
         });
 
@@ -924,9 +1621,9 @@ const Da3miAssistant = (() => {
             );
 
             typing.append(
-                createElement("span"),
-                createElement("span"),
-                createElement("span"),
+                createElement("span", "dot"),
+                createElement("span", "dot"),
+                createElement("span", "dot"),
                 createElement("span", "", "دعمي يجهّز الرد...")
             );
 
@@ -937,7 +1634,7 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       7. قائمة المحادثات
+       10. قائمة المحادثات
     ===================================================== */
 
     function renderChatList() {
@@ -979,6 +1676,7 @@ const Da3miAssistant = (() => {
 
             open.addEventListener("click", () => {
                 selectChat(chat.id);
+                toggleDrawer(false);
             });
 
             const remove = createElement(
@@ -1003,7 +1701,7 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       8. تحديث الواجهة
+       11. تحديث الواجهة
     ===================================================== */
 
     function render() {
@@ -1012,36 +1710,49 @@ const Da3miAssistant = (() => {
 
         if (elements.send) {
             elements.send.disabled = state.busy;
-            elements.send.textContent = state.busy
-                ? "جارٍ الإرسال..."
-                : "إرسال الرسالة";
+
+            elements.send.querySelector("span").textContent =
+                state.busy
+                    ? "جارٍ الإرسال..."
+                    : "إرسال";
+        }
+
+        if (elements.attachBtn) {
+            elements.attachBtn.disabled = state.busy;
         }
 
         return true;
     }
 
     /* =====================================================
-       9. تجهيز سجل المحادثة للإرسال
+       12. تجهيز سجل المحادثة للإرسال
+       السجل: نص فقط | الرسالة الحالية: نص + صور
     ===================================================== */
 
-    function prepareMessages(chat) {
-        return chat.messages
-            .filter(message =>
-                message.role === "user" ||
-                message.role === "assistant"
-            )
+    function buildRequestPayload(chat) {
+        const all = chat.messages.filter(
+            m => m.role === "user" || m.role === "assistant"
+        );
+
+        const lastUser = [...all].reverse().find(m => m.role === "user");
+
+        const history = all
+            .filter(m => m !== lastUser)
             .slice(-MAX_HISTORY)
-            .map(message => ({
-                role: message.role,
-                content: String(message.text).slice(
-                    0,
-                    MAX_MESSAGE_LENGTH
-                )
+            .map(m => ({
+                role: m.role,
+                content: String(m.text || "").slice(0, MAX_MESSAGE_LENGTH)
             }));
+
+        return {
+            messages: history,
+            message: lastUser ? String(lastUser.text || "").slice(0, MAX_MESSAGE_LENGTH) : "",
+            images: lastUser && Array.isArray(lastUser.images) ? lastUser.images : []
+        };
     }
 
     /* =====================================================
-       10. قراءة رد النموذج
+       13. قراءة رد النموذج
     ===================================================== */
 
     function extractAssistantReply(data) {
@@ -1081,32 +1792,21 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       11. إرسال الطلب إلى Supabase
+       14. إرسال الطلب إلى Supabase
     ===================================================== */
 
     async function requestAssistantReply(chat) {
         const client = getAuthClient();
 
-        /*
-         * Supabase Functions.invoke يستخدم جلسة المستخدم
-         * الحالية تلقائياً، ويرسل رمز الدخول ومفتاح المشروع.
-         *
-         * لا يوجد مفتاح OpenAI داخل التطبيق.
-         */
+        const payload = buildRequestPayload(chat);
 
-        const messages = prepareMessages(chat);
-
-        if (!messages.length) {
+        if (!payload.messages.length && !payload.message && !payload.images.length) {
             throw new Error("لا توجد رسائل لإرسالها.");
         }
 
         const result = await client.functions.invoke(
             FUNCTION_NAME,
-            {
-                body: {
-                    messages
-                }
-            }
+            { body: payload }
         );
 
         if (result.error) {
@@ -1173,7 +1873,7 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       12. إرسال وحفظ الرسائل
+       15. إرسال وحفظ الرسائل
     ===================================================== */
 
     async function sendMessage() {
@@ -1183,8 +1883,9 @@ const Da3miAssistant = (() => {
         if (!input) return false;
 
         const messageText = input.value.trim();
+        const pendingImages = [...state.pendingImages];
 
-        if (!messageText) {
+        if (!messageText && pendingImages.length === 0) {
             input.focus();
             return false;
         }
@@ -1207,6 +1908,7 @@ const Da3miAssistant = (() => {
             id: createId(),
             role: "user",
             text: messageText,
+            images: pendingImages,
             createdAt: new Date().toISOString()
         };
 
@@ -1215,7 +1917,7 @@ const Da3miAssistant = (() => {
         if (chat.title === "محادثة جديدة") {
             chat.title = messageText.length > 32
                 ? messageText.slice(0, 32) + "..."
-                : messageText;
+                : "رسالة مع صورة";
         }
 
         chat.updatedAt = new Date().toISOString();
@@ -1234,6 +1936,15 @@ const Da3miAssistant = (() => {
         }
 
         input.value = "";
+        input.style.height = "auto";
+        state.pendingImages = [];
+        renderImagePreview();
+
+        if (elements.counter) {
+            elements.counter.textContent =
+                `0/${MAX_MESSAGE_LENGTH}`;
+        }
+
         state.busy = true;
 
         setStatus("جارٍ إرسال رسالتك...", "info");
@@ -1246,6 +1957,7 @@ const Da3miAssistant = (() => {
                 id: createId(),
                 role: "assistant",
                 text: reply,
+                images: [],
                 createdAt: new Date().toISOString()
             });
 
@@ -1269,6 +1981,7 @@ const Da3miAssistant = (() => {
                 id: createId(),
                 role: "system",
                 text: errorText,
+                images: [],
                 createdAt: new Date().toISOString()
             });
 
@@ -1294,7 +2007,7 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       13. تركيب الوحدة داخل app.js
+       16. تركيب الوحدة
     ===================================================== */
 
     function mount(root) {
@@ -1313,41 +2026,13 @@ const Da3miAssistant = (() => {
         initialize();
         installStyles();
 
-        const existing = page.querySelector(".da-ai");
-
-        if (existing) {
-            state.mountedRoot = page;
-
-            elements = {
-                root: existing,
-                chatList: existing.querySelector(
-                    ".da-ai-chat-list"
-                ),
-                messages: existing.querySelector(
-                    ".da-ai-messages"
-                ),
-                input: existing.querySelector(
-                    ".da-ai-input"
-                ),
-                send: existing.querySelector(
-                    ".da-ai-send"
-                ),
-                status: existing.querySelector(
-                    ".da-ai-status"
-                )
-            };
-
-            render();
-            return true;
-        }
+        document.getElementById(LAYER_ID)?.remove();
+        closeImageLightbox();
 
         Array.from(page.children).forEach(child => {
-            const keep =
-                child.classList.contains("page-heading") ||
-                child.classList.contains("back-button") ||
-                child.classList.contains("page-header");
-
-            if (!keep) child.remove();
+            if (!child.classList.contains("back-button")) {
+                child.remove();
+            }
         });
 
         if (!state.chats.length) {
@@ -1356,20 +2041,21 @@ const Da3miAssistant = (() => {
             state.activeChatId = state.chats[0].id;
         }
 
-        const interfaceElement = buildInterface();
+        document.body.appendChild(buildLayer());
+        document.body.style.overflow = "hidden";
 
-        page.appendChild(interfaceElement);
         state.mountedRoot = page;
 
         render();
-
         checkConnection();
+
+        if (elements.input) elements.input.focus();
 
         return true;
     }
 
     /* =====================================================
-       14. فحص جاهزية المصادقة
+       17. فحص جاهزية المصادقة
     ===================================================== */
 
     async function checkConnection() {
@@ -1395,7 +2081,7 @@ const Da3miAssistant = (() => {
             }
 
             setStatus(
-                "تم التحقق من حسابك. جاهز للإرسال.",
+                "متصل وبحالة جاهزية.",
                 "success"
             );
 
@@ -1417,7 +2103,7 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       15. تهيئة النظام
+       18. تهيئة النظام
     ===================================================== */
 
     function initialize() {
@@ -1429,13 +2115,15 @@ const Da3miAssistant = (() => {
             state.activeChatId = state.chats[0].id;
         }
 
+        checkPrivacyAcknowledgment();
+
         state.initialized = true;
 
         return true;
     }
 
     /* =====================================================
-       16. معلومات حالة الوحدة
+       19. معلومات حالة الوحدة
     ===================================================== */
 
     function getStatus() {
@@ -1451,7 +2139,7 @@ const Da3miAssistant = (() => {
     }
 
     /* =====================================================
-       17. الواجهة العامة
+       20. الواجهة العامة
     ===================================================== */
 
     return Object.freeze({
@@ -1463,13 +2151,14 @@ const Da3miAssistant = (() => {
         sendMessage,
         deleteChat,
         getStatus,
-        checkConnection
+        checkConnection,
+        close: closeAndGoHome
     });
 
 })();
 
 /* =========================================================
-   18. تسجيل الوحدة عالمياً
+   21. تسجيل الوحدة عالمياً
    ========================================================= */
 
 window.Da3miAssistant = Da3miAssistant;

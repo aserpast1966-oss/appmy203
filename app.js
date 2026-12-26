@@ -1,7 +1,6 @@
-
 /* =========================================================
    DA3MI R — APP ENGINE
-   الإصدار 1.1
+   الإصدار 1.4
    محرك تطبيق دعمي R
    JavaScript Vanilla
    ========================================================= */
@@ -12,7 +11,7 @@
 
 const APP = {
     name: "دعمي R",
-    version: "1.1.0",
+    version: "1.4.0",
     storageKey: "DA3MI_R_DATA_V1",
     defaultPage: "home"
 };
@@ -28,6 +27,10 @@ const PAGE_NAMES = {
     reminders: "تذكيراتي",
     notes: "ملاحظاتي",
     assistant: "المساعد الذكي",
+    memories: "دوّن ذكرياتي",
+    stats: "متابعتي",
+    goals: "أهدافي",
+    reports: "تقاريري",
     profile: "حسابي",
     notifications: "الإشعارات"
 };
@@ -66,6 +69,35 @@ function todayKey() {
     return `${year}-${month}-${day}`;
 }
 
+function dayKeyFrom(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
+}
+
+function last7Days() {
+    const days = [];
+    const names = [
+        "الأحد", "الإثنين", "الثلاثاء",
+        "الأربعاء", "الخميس", "الجمعة", "السبت"
+    ];
+
+    for (let i = 6; i >= 0; i--) {
+        const date = new Date();
+        date.setDate(date.getDate() - i);
+
+        days.push({
+            key: dayKeyFrom(date),
+            label: names[date.getDay()],
+            isToday: i === 0
+        });
+    }
+
+    return days;
+}
+
 function formatDate(value = new Date()) {
     const date = value instanceof Date ? value : new Date(value);
 
@@ -102,6 +134,14 @@ function makeElement(tag, className, text) {
 function safeNumber(value, fallback = 0) {
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
+}
+
+function isPlainObject(value) {
+    return (
+        value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+    );
 }
 
 function showToast(message, type = "success") {
@@ -202,6 +242,7 @@ function createDefaultData() {
         reminders: [],
         moodEntries: [],
         achievements: [],
+        goals: [],
 
         settings: {
             notifications: false,
@@ -214,6 +255,81 @@ function createDefaultData() {
     };
 }
 
+function normalizeData(parsed) {
+    const defaults = createDefaultData();
+
+    if (!isPlainObject(parsed)) {
+        return defaults;
+    }
+
+    const profile = isPlainObject(parsed.profile)
+        ? parsed.profile
+        : {};
+
+    const settings = isPlainObject(parsed.settings)
+        ? parsed.settings
+        : {};
+
+    const planner = isPlainObject(parsed.planner)
+        ? parsed.planner
+        : {};
+
+    return {
+        ...defaults,
+        ...parsed,
+
+        profile: {
+            ...defaults.profile,
+            ...profile
+        },
+
+        settings: {
+            ...defaults.settings,
+            ...settings
+        },
+
+        planner: {
+            ...defaults.planner,
+            ...planner,
+            items: Array.isArray(planner.items)
+                ? planner.items
+                : []
+        },
+
+        tasks: Array.isArray(parsed.tasks)
+            ? parsed.tasks
+            : [],
+
+        habits: Array.isArray(parsed.habits)
+            ? parsed.habits
+            : [],
+
+        journal: Array.isArray(parsed.journal)
+            ? parsed.journal
+            : [],
+
+        notes: Array.isArray(parsed.notes)
+            ? parsed.notes
+            : [],
+
+        reminders: Array.isArray(parsed.reminders)
+            ? parsed.reminders
+            : [],
+
+        moodEntries: Array.isArray(parsed.moodEntries)
+            ? parsed.moodEntries
+            : [],
+
+        achievements: Array.isArray(parsed.achievements)
+            ? parsed.achievements
+            : [],
+
+        goals: Array.isArray(parsed.goals)
+            ? parsed.goals
+            : []
+    };
+}
+
 function loadData() {
     try {
         const saved = localStorage.getItem(APP.storageKey);
@@ -223,38 +339,8 @@ function loadData() {
         }
 
         const parsed = JSON.parse(saved);
-        const defaults = createDefaultData();
 
-        return {
-            ...defaults,
-            ...parsed,
-
-            profile: {
-                ...defaults.profile,
-                ...(parsed.profile || {})
-            },
-
-            settings: {
-                ...defaults.settings,
-                ...(parsed.settings || {})
-            },
-
-            planner: {
-                ...defaults.planner,
-                ...(parsed.planner || {}),
-                items: Array.isArray(parsed.planner?.items)
-                    ? parsed.planner.items
-                    : []
-            },
-
-            tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
-            habits: Array.isArray(parsed.habits) ? parsed.habits : [],
-            journal: Array.isArray(parsed.journal) ? parsed.journal : [],
-            notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-            reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
-            moodEntries: Array.isArray(parsed.moodEntries) ? parsed.moodEntries : [],
-            achievements: Array.isArray(parsed.achievements) ? parsed.achievements : []
-        };
+        return normalizeData(parsed);
 
     } catch (error) {
         console.error("تعذر تحميل البيانات:", error);
@@ -266,11 +352,21 @@ let state = loadData();
 
 function saveData() {
     try {
-        localStorage.setItem(APP.storageKey, JSON.stringify(state));
+        localStorage.setItem(
+            APP.storageKey,
+            JSON.stringify(state)
+        );
+
         return true;
+
     } catch (error) {
         console.error("تعذر حفظ البيانات:", error);
-        showToast("تعذر حفظ البيانات. تحققي من مساحة التخزين.", "error");
+
+        showToast(
+            "تعذر حفظ البيانات. تحققي من مساحة التخزين.",
+            "error"
+        );
+
         return false;
     }
 }
@@ -310,6 +406,7 @@ function setActiveNavigation(page) {
 
 function navigate(page) {
     if (!PAGE_NAMES[page]) {
+        console.warn("صفحة غير معروفة:", page);
         return;
     }
 
@@ -325,7 +422,9 @@ function navigate(page) {
 
     window.scrollTo({
         top: 0,
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        behavior: window.matchMedia(
+            "(prefers-reduced-motion: reduce)"
+        ).matches
             ? "auto"
             : "smooth"
     });
@@ -376,6 +475,7 @@ function showPage(page) {
     host.replaceChildren();
 
     const pageWrapper = makeElement("div", "page-container");
+
     pageWrapper.appendChild(createBackButton());
 
     switch (page) {
@@ -415,6 +515,22 @@ function showPage(page) {
             renderAssistant(pageWrapper);
             break;
 
+        case "memories":
+            renderMemories(pageWrapper);
+            break;
+
+        case "stats":
+            renderStats(pageWrapper);
+            break;
+
+        case "goals":
+            renderGoals(pageWrapper);
+            break;
+
+        case "reports":
+            renderReports(pageWrapper);
+            break;
+
         case "profile":
             renderProfile(pageWrapper);
             break;
@@ -437,8 +553,14 @@ function createBackButton() {
 
     button.type = "button";
     button.dataset.action = "go-home";
-    button.appendChild(makeElement("i", "fa-solid fa-arrow-right"));
-    button.appendChild(makeElement("span", "", "الرئيسية"));
+
+    button.appendChild(
+        makeElement("i", "fa-solid fa-arrow-right")
+    );
+
+    button.appendChild(
+        makeElement("span", "", "الرئيسية")
+    );
 
     return button;
 }
@@ -446,6 +568,59 @@ function createBackButton() {
 /* =========================================================
    5. لوحة التحكم الرئيسية
    ========================================================= */
+
+function timeGreeting() {
+    const hour = new Date().getHours();
+
+    if (hour < 12) {
+        return {
+            label: "صباح الخير، يا بطل! ☀️",
+            sub: "ابدأ يومك بنشاط وحيوية"
+        };
+    }
+
+    if (hour < 18) {
+        return {
+            label: "مساء الخير، يا ملهمة! 🌤️",
+            sub: "نصف اليوم خلفك، تابعي بلطف"
+        };
+    }
+
+    return {
+        label: "مساء الخير، يا نجمتنا! 🌙",
+        sub: "ختمي يومك بإنجاز صغير وراحة"
+    };
+}
+
+function computeStreak() {
+    const dates = new Set();
+
+    state.habits.forEach(habit => {
+        if (Array.isArray(habit.completedDates)) {
+            habit.completedDates.forEach(d => dates.add(d));
+        }
+    });
+
+    state.tasks.forEach(task => {
+        if (task.completed && task.completedAt) {
+            dates.add(dayKeyFrom(new Date(task.completedAt)));
+        }
+    });
+
+    if (!dates.size) {
+        return 0;
+    }
+
+    let streak = 0;
+    const cursor = new Date();
+
+    while (dates.has(dayKeyFrom(cursor))) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+    }
+
+    return streak;
+}
 
 function updateDashboard() {
     const totalTasks = state.tasks.length;
@@ -462,10 +637,21 @@ function updateDashboard() {
     const habitsCount = $("#habits-count");
     const notesCount = $("#notes-count");
 
-    if (tasksCount) tasksCount.textContent = totalTasks;
-    if (completedCount) completedCount.textContent = completedTasks;
-    if (habitsCount) habitsCount.textContent = totalHabits;
-    if (notesCount) notesCount.textContent = totalNotes;
+    if (tasksCount) {
+        tasksCount.textContent = totalTasks;
+    }
+
+    if (completedCount) {
+        completedCount.textContent = completedTasks;
+    }
+
+    if (habitsCount) {
+        habitsCount.textContent = totalHabits;
+    }
+
+    if (notesCount) {
+        notesCount.textContent = totalNotes;
+    }
 
     const percentage = totalTasks
         ? Math.round((completedTasks / totalTasks) * 100)
@@ -490,6 +676,101 @@ function updateDashboard() {
                 : percentage >= 50
                     ? "تقدم جميل، تابعي بهذا الإيقاع."
                     : "كل إنجاز يبدأ بخطوة صغيرة.";
+    }
+
+    /* حقول الرئيسية الجديدة */
+
+    const achievementCount = $("#achievement-count");
+    const achievementTotal = $("#achievement-total");
+
+    if (achievementCount) {
+        achievementCount.textContent = completedTasks;
+    }
+
+    if (achievementTotal) {
+        achievementTotal.textContent = totalTasks;
+    }
+
+    const todayFill = $("#today-progress-fill");
+    const todayText = $("#today-progress-text");
+
+    if (todayFill) {
+        todayFill.style.width = `${percentage}%`;
+    }
+
+    if (todayText) {
+        todayText.textContent = `${percentage}%`;
+    }
+
+    const streakCount = $("#streak-count");
+
+    if (streakCount) {
+        streakCount.textContent = computeStreak();
+    }
+
+    /* العادات المنجزة اليوم */
+
+    const habitsList = $("#today-habits-list");
+
+    if (habitsList) {
+        habitsList.replaceChildren();
+
+        const today = todayKey();
+
+        const doneToday = state.habits.filter(habit =>
+            Array.isArray(habit.completedDates) &&
+            habit.completedDates.includes(today)
+        );
+
+        if (!doneToday.length) {
+            const line = makeElement("div", "today-line");
+
+            line.append(
+                makeElement("i", "fa-solid fa-seedling"),
+                makeElement("span", "", "لم تُنجز عادات بعد اليوم"),
+                makeElement("small", "", "ابدئي بعادة واحدة")
+            );
+
+            habitsList.appendChild(line);
+        } else {
+            doneToday.forEach(habit => {
+                const line = makeElement("div", "today-line");
+
+                line.append(
+                    makeElement("i", "fa-solid fa-circle-check"),
+                    makeElement("span", "", habit.title),
+                    makeElement("small", "", "اليوم ✓")
+                );
+
+                habitsList.appendChild(line);
+            });
+        }
+    }
+
+    /* الترحيب الديناميكي والاسم المحفوظ */
+
+    const greeting = timeGreeting();
+    const userName = state.profile.name || "مستخدم دعمي";
+
+    const welcomeTitle = $("#welcome-title");
+    const welcomeSubtitle = $("#welcome-subtitle");
+    const welcomeLabel = $("#welcome-label-text");
+    const headerGreeting = $("#header-greeting");
+
+    if (welcomeTitle) {
+        welcomeTitle.textContent = `أهلاً ${userName} في دعمي R`;
+    }
+
+    if (welcomeSubtitle) {
+        welcomeSubtitle.textContent = greeting.sub;
+    }
+
+    if (welcomeLabel) {
+        welcomeLabel.textContent = greeting.label;
+    }
+
+    if (headerGreeting) {
+        headerGreeting.textContent = `مرحباً ${userName}`;
     }
 
     const quoteElement = $("#daily-quote");
@@ -519,9 +800,14 @@ function renderTasks(root) {
     );
 
     const form = createCard();
-    form.appendChild(makeElement("h3", "", "إضافة مهمة جديدة"));
 
-    const input = createInput("ما المهمة التي تريدين إنجازها؟");
+    form.appendChild(
+        makeElement("h3", "", "إضافة مهمة جديدة")
+    );
+
+    const input = createInput(
+        "ما المهمة التي تريدين إنجازها؟"
+    );
 
     const priority = document.createElement("select");
     priority.className = "app-input";
@@ -532,18 +818,26 @@ function renderTasks(root) {
         ["urgent", "عاجلة"]
     ].forEach(([value, label]) => {
         const option = document.createElement("option");
+
         option.value = value;
         option.textContent = label;
+
         priority.appendChild(option);
     });
 
-    const addButton = createButton("إضافة المهمة", "add-task");
+    const addButton = createButton(
+        "إضافة المهمة",
+        "add-task"
+    );
 
     form.append(input, priority, addButton);
     root.appendChild(form);
 
     const list = createCard();
-    list.appendChild(makeElement("h3", "", "قائمة المهام"));
+
+    list.appendChild(
+        makeElement("h3", "", "قائمة المهام")
+    );
 
     const tasks = [...state.tasks].sort(
         (a, b) => Number(a.completed) - Number(b.completed)
@@ -551,7 +845,10 @@ function renderTasks(root) {
 
     if (!tasks.length) {
         list.appendChild(
-            createEmptyState("لا توجد مهام بعد. ابدئي بإضافة أول مهمة!", "fa-list-check")
+            createEmptyState(
+                "لا توجد مهام بعد. ابدئي بإضافة أول مهمة!",
+                "fa-list-check"
+            )
         );
     }
 
@@ -562,9 +859,14 @@ function renderTasks(root) {
         );
 
         const content = makeElement("div", "task-content");
+
         content.append(
             makeElement("h4", "", task.title),
-            makeElement("p", "", `الأولوية: ${priorityName(task.priority)}`)
+            makeElement(
+                "p",
+                "",
+                `الأولوية: ${priorityName(task.priority)}`
+            )
         );
 
         const actions = makeElement("div", "task-actions");
@@ -577,11 +879,17 @@ function renderTasks(root) {
 
         complete.dataset.id = task.id;
 
-        const remove = createButton("حذف", "delete-task", "danger-button");
+        const remove = createButton(
+            "حذف",
+            "delete-task",
+            "danger-button"
+        );
+
         remove.dataset.id = task.id;
 
         actions.append(complete, remove);
         item.append(content, actions);
+
         list.appendChild(item);
     });
 
@@ -604,7 +912,9 @@ function renderTasks(root) {
             createdAt: new Date().toISOString()
         });
 
-        if (!saveData()) return;
+        if (!saveData()) {
+            return;
+        }
 
         updateDashboard();
         showPage("tasks");
@@ -621,13 +931,21 @@ function priorityName(priority) {
 }
 
 function toggleTask(id) {
-    const task = state.tasks.find(item => item.id === id);
-    if (!task) return;
+    const task = state.tasks.find(
+        item => item.id === id
+    );
+
+    if (!task) {
+        return;
+    }
 
     task.completed = !task.completed;
 
     if (task.completed) {
+        task.completedAt = new Date().toISOString();
         checkAchievements();
+    } else {
+        delete task.completedAt;
     }
 
     saveData();
@@ -636,7 +954,9 @@ function toggleTask(id) {
 }
 
 function deleteTask(id) {
-    state.tasks = state.tasks.filter(item => item.id !== id);
+    state.tasks = state.tasks.filter(
+        item => item.id !== id
+    );
 
     saveData();
     updateDashboard();
@@ -657,40 +977,69 @@ function renderHabits(root) {
     );
 
     const form = createCard();
-    form.appendChild(makeElement("h3", "", "إضافة عادة"));
 
-    const input = createInput("مثلاً: القراءة، المشي، التعلم...");
-    const addButton = createButton("إضافة عادة", "add-habit");
+    form.appendChild(
+        makeElement("h3", "", "إضافة عادة")
+    );
+
+    const input = createInput(
+        "مثلاً: القراءة، المشي، التعلم..."
+    );
+
+    const addButton = createButton(
+        "إضافة عادة",
+        "add-habit"
+    );
 
     form.append(input, addButton);
     root.appendChild(form);
 
     const list = createCard();
-    list.appendChild(makeElement("h3", "", "عاداتي اليومية"));
+
+    list.appendChild(
+        makeElement("h3", "", "عاداتي اليومية")
+    );
 
     if (!state.habits.length) {
-        list.appendChild(createEmptyState("لم تضيفي عادات بعد.", "fa-seedling"));
+        list.appendChild(
+            createEmptyState(
+                "لم تضيفي عادات بعد.",
+                "fa-seedling"
+            )
+        );
     }
 
     state.habits.forEach(habit => {
         const item = makeElement("article", "habit-item");
+
         const title = makeElement("h4", "", habit.title);
 
-        const completedDates = Array.isArray(habit.completedDates)
+        const completedDates = Array.isArray(
+            habit.completedDates
+        )
             ? habit.completedDates
             : [];
 
-        const completedToday = completedDates.includes(todayKey());
+        const completedToday = completedDates.includes(
+            todayKey()
+        );
 
         const toggle = createButton(
             completedToday ? "تم اليوم ✓" : "إنجاز اليوم",
             "toggle-habit",
-            completedToday ? "secondary-button" : "primary-button"
+            completedToday
+                ? "secondary-button"
+                : "primary-button"
         );
 
         toggle.dataset.id = habit.id;
 
-        const remove = createButton("حذف", "delete-habit", "danger-button");
+        const remove = createButton(
+            "حذف",
+            "delete-habit",
+            "danger-button"
+        );
+
         remove.dataset.id = habit.id;
 
         item.append(title, toggle, remove);
@@ -714,7 +1063,9 @@ function renderHabits(root) {
             createdAt: new Date().toISOString()
         });
 
-        if (!saveData()) return;
+        if (!saveData()) {
+            return;
+        }
 
         updateDashboard();
         showPage("habits");
@@ -723,14 +1074,20 @@ function renderHabits(root) {
 }
 
 function toggleHabit(id) {
-    const habit = state.habits.find(item => item.id === id);
-    if (!habit) return;
+    const habit = state.habits.find(
+        item => item.id === id
+    );
+
+    if (!habit) {
+        return;
+    }
 
     if (!Array.isArray(habit.completedDates)) {
         habit.completedDates = [];
     }
 
     const today = todayKey();
+
     const index = habit.completedDates.indexOf(today);
 
     if (index >= 0) {
@@ -740,12 +1097,15 @@ function toggleHabit(id) {
     }
 
     saveData();
+    updateDashboard();
     showPage("habits");
     showToast("تم تحديث العادة.");
 }
 
 function deleteHabit(id) {
-    state.habits = state.habits.filter(item => item.id !== id);
+    state.habits = state.habits.filter(
+        item => item.id !== id
+    );
 
     saveData();
     updateDashboard();
@@ -765,9 +1125,17 @@ function renderJournal(root) {
     );
 
     const form = createCard();
+
     const title = createInput("عنوان اليوم...");
-    const content = createTextarea("اكتبي ما ترغبين بتذكره من هذا اليوم...");
-    const saveButton = createButton("حفظ اليوميات", "save-journal");
+
+    const content = createTextarea(
+        "اكتبي ما ترغبين بتذكره من هذا اليوم..."
+    );
+
+    const saveButton = createButton(
+        "حفظ اليوميات",
+        "save-journal"
+    );
 
     form.append(
         makeElement("h3", "", "تدوينة جديدة"),
@@ -779,25 +1147,52 @@ function renderJournal(root) {
     root.appendChild(form);
 
     const list = createCard();
-    list.appendChild(makeElement("h3", "", "تدويناتي السابقة"));
+
+    list.appendChild(
+        makeElement("h3", "", "تدويناتي السابقة")
+    );
 
     const entries = [...state.journal].reverse();
 
     if (!entries.length) {
-        list.appendChild(createEmptyState("لم تكتبي أي تدوينة بعد.", "fa-book-open"));
+        list.appendChild(
+            createEmptyState(
+                "لم تكتبي أي تدوينة بعد.",
+                "fa-book-open"
+            )
+        );
     }
 
     entries.forEach(entry => {
         const item = makeElement("article", "journal-entry");
 
-        item.appendChild(makeElement("h4", "", entry.title));
-        item.appendChild(makeElement("small", "", formatDate(entry.createdAt)));
+        item.appendChild(
+            makeElement("h4", "", entry.title)
+        );
 
-        const paragraph = makeElement("p", "", entry.content);
+        item.appendChild(
+            makeElement(
+                "small",
+                "",
+                formatDate(entry.createdAt)
+            )
+        );
+
+        const paragraph = makeElement(
+            "p",
+            "",
+            entry.content
+        );
+
         paragraph.style.whiteSpace = "pre-wrap";
         item.appendChild(paragraph);
 
-        const remove = createButton("حذف التدوينة", "delete-journal", "danger-button");
+        const remove = createButton(
+            "حذف التدوينة",
+            "delete-journal",
+            "danger-button"
+        );
+
         remove.dataset.id = entry.id;
 
         item.appendChild(remove);
@@ -811,7 +1206,11 @@ function renderJournal(root) {
         const entryContent = content.value.trim();
 
         if (!entryTitle || !entryContent) {
-            showToast("أضيفي عنواناً ومحتوى للتدوينة.", "error");
+            showToast(
+                "أضيفي عنواناً ومحتوى للتدوينة.",
+                "error"
+            );
+
             return;
         }
 
@@ -822,7 +1221,9 @@ function renderJournal(root) {
             createdAt: new Date().toISOString()
         });
 
-        if (!saveData()) return;
+        if (!saveData()) {
+            return;
+        }
 
         updateDashboard();
         showPage("journal");
@@ -831,7 +1232,9 @@ function renderJournal(root) {
 }
 
 function deleteJournal(id) {
-    state.journal = state.journal.filter(item => item.id !== id);
+    state.journal = state.journal.filter(
+        item => item.id !== id
+    );
 
     saveData();
     updateDashboard();
@@ -851,9 +1254,17 @@ function renderNotes(root) {
     );
 
     const form = createCard();
+
     const title = createInput("عنوان الملاحظة");
-    const content = createTextarea("اكتبي ملاحظتك هنا...");
-    const saveButton = createButton("حفظ الملاحظة", "save-note");
+
+    const content = createTextarea(
+        "اكتبي ملاحظتك هنا..."
+    );
+
+    const saveButton = createButton(
+        "حفظ الملاحظة",
+        "save-note"
+    );
 
     form.append(
         makeElement("h3", "", "ملاحظة جديدة"),
@@ -865,24 +1276,50 @@ function renderNotes(root) {
     root.appendChild(form);
 
     const list = createCard();
-    list.appendChild(makeElement("h3", "", "الملاحظات المحفوظة"));
+
+    list.appendChild(
+        makeElement("h3", "", "الملاحظات المحفوظة")
+    );
 
     if (!state.notes.length) {
-        list.appendChild(createEmptyState("لا توجد ملاحظات محفوظة.", "fa-note-sticky"));
+        list.appendChild(
+            createEmptyState(
+                "لا توجد ملاحظات محفوظة.",
+                "fa-note-sticky"
+            )
+        );
     }
 
     [...state.notes].reverse().forEach(note => {
         const item = makeElement("article", "note-item");
 
-        item.appendChild(makeElement("h4", "", note.title));
+        item.appendChild(
+            makeElement("h4", "", note.title)
+        );
 
-        const paragraph = makeElement("p", "", note.content);
+        const paragraph = makeElement(
+            "p",
+            "",
+            note.content
+        );
+
         paragraph.style.whiteSpace = "pre-wrap";
         item.appendChild(paragraph);
 
-        item.appendChild(makeElement("small", "", formatDate(note.createdAt)));
+        item.appendChild(
+            makeElement(
+                "small",
+                "",
+                formatDate(note.createdAt)
+            )
+        );
 
-        const remove = createButton("حذف", "delete-note", "danger-button");
+        const remove = createButton(
+            "حذف",
+            "delete-note",
+            "danger-button"
+        );
+
         remove.dataset.id = note.id;
 
         item.appendChild(remove);
@@ -896,7 +1333,11 @@ function renderNotes(root) {
         const noteContent = content.value.trim();
 
         if (!noteTitle || !noteContent) {
-            showToast("أكملي عنوان الملاحظة ومحتواها.", "error");
+            showToast(
+                "أكملي عنوان الملاحظة ومحتواها.",
+                "error"
+            );
+
             return;
         }
 
@@ -907,7 +1348,9 @@ function renderNotes(root) {
             createdAt: new Date().toISOString()
         });
 
-        if (!saveData()) return;
+        if (!saveData()) {
+            return;
+        }
 
         updateDashboard();
         showPage("notes");
@@ -916,7 +1359,9 @@ function renderNotes(root) {
 }
 
 function deleteNote(id) {
-    state.notes = state.notes.filter(item => item.id !== id);
+    state.notes = state.notes.filter(
+        item => item.id !== id
+    );
 
     saveData();
     updateDashboard();
@@ -936,9 +1381,20 @@ function renderPlanner(root) {
     );
 
     const form = createCard();
-    const title = createInput("ما النشاط الذي تخططين له؟");
-    const time = createInput("وقت النشاط", "time");
-    const addButton = createButton("إضافة إلى الجدول", "add-planner");
+
+    const title = createInput(
+        "ما النشاط الذي تخططين له؟"
+    );
+
+    const time = createInput(
+        "وقت النشاط",
+        "time"
+    );
+
+    const addButton = createButton(
+        "إضافة إلى الجدول",
+        "add-planner"
+    );
 
     form.append(
         makeElement("h3", "", "إضافة نشاط"),
@@ -950,23 +1406,46 @@ function renderPlanner(root) {
     root.appendChild(form);
 
     const list = createCard();
-    list.appendChild(makeElement("h3", "", "جدول اليوم"));
+
+    list.appendChild(
+        makeElement("h3", "", "جدول اليوم")
+    );
 
     const items = state.planner.items
         .filter(item => item.date === todayKey())
-        .sort((a, b) => String(a.time).localeCompare(String(b.time)));
+        .sort((a, b) =>
+            String(a.time).localeCompare(String(b.time))
+        );
 
     if (!items.length) {
-        list.appendChild(createEmptyState("لم تضيفي أنشطة لهذا اليوم.", "fa-calendar-day"));
+        list.appendChild(
+            createEmptyState(
+                "لم تضيفي أنشطة لهذا اليوم.",
+                "fa-calendar-day"
+            )
+        );
     }
 
     items.forEach(item => {
-        const row = makeElement("article", "planner-item");
+        const row = makeElement(
+            "article",
+            "planner-item"
+        );
 
-        row.appendChild(makeElement("strong", "", item.time));
-        row.appendChild(makeElement("span", "", item.title));
+        row.appendChild(
+            makeElement("strong", "", item.time)
+        );
 
-        const remove = createButton("حذف", "delete-planner", "danger-button");
+        row.appendChild(
+            makeElement("span", "", item.title)
+        );
+
+        const remove = createButton(
+            "حذف",
+            "delete-planner",
+            "danger-button"
+        );
+
         remove.dataset.id = item.id;
 
         row.appendChild(remove);
@@ -979,7 +1458,11 @@ function renderPlanner(root) {
         const activity = title.value.trim();
 
         if (!activity || !time.value) {
-            showToast("أدخلي النشاط والوقت.", "error");
+            showToast(
+                "أدخلي النشاط والوقت.",
+                "error"
+            );
+
             return;
         }
 
@@ -990,7 +1473,9 @@ function renderPlanner(root) {
             date: todayKey()
         });
 
-        if (!saveData()) return;
+        if (!saveData()) {
+            return;
+        }
 
         showPage("planner");
         showToast("تمت إضافة النشاط.");
@@ -1011,11 +1496,31 @@ function deletePlanner(id) {
    ========================================================= */
 
 const MOODS = [
-    { value: "great", label: "رائع", icon: "fa-face-smile-beam" },
-    { value: "good", label: "جيد", icon: "fa-face-smile" },
-    { value: "okay", label: "عادي", icon: "fa-face-meh" },
-    { value: "tired", label: "متعب", icon: "fa-face-frown" },
-    { value: "sad", label: "حزين", icon: "fa-face-sad-tear" }
+    {
+        value: "great",
+        label: "رائع",
+        icon: "fa-face-smile-beam"
+    },
+    {
+        value: "good",
+        label: "جيد",
+        icon: "fa-face-smile"
+    },
+    {
+        value: "okay",
+        label: "عادي",
+        icon: "fa-face-meh"
+    },
+    {
+        value: "tired",
+        label: "متعب",
+        icon: "fa-face-frown"
+    },
+    {
+        value: "sad",
+        label: "حزين",
+        icon: "fa-face-sad-tear"
+    }
 ];
 
 function renderWellbeing(root) {
@@ -1028,21 +1533,41 @@ function renderWellbeing(root) {
 
     const card = createCard();
 
-    card.appendChild(makeElement("h3", "", "كيف تشعرين اليوم؟"));
     card.appendChild(
-        makeElement("p", "", "اختاري الوصف الأقرب إلى شعورك الآن، دون أحكام.")
+        makeElement("h3", "", "كيف تشعرين اليوم؟")
     );
 
-    const moodContainer = makeElement("div", "mood-options");
+    card.appendChild(
+        makeElement(
+            "p",
+            "",
+            "اختاري الوصف الأقرب إلى شعورك الآن، دون أحكام."
+        )
+    );
+
+    const moodContainer = makeElement(
+        "div",
+        "mood-options"
+    );
+
     let selectedMood = "";
 
     MOODS.forEach(mood => {
-        const button = makeElement("button", "mood-button");
+        const button = makeElement(
+            "button",
+            "mood-button"
+        );
+
         button.type = "button";
         button.dataset.mood = mood.value;
 
-        button.appendChild(makeElement("i", `fa-solid ${mood.icon}`));
-        button.appendChild(makeElement("span", "", mood.label));
+        button.appendChild(
+            makeElement("i", `fa-solid ${mood.icon}`)
+        );
+
+        button.appendChild(
+            makeElement("span", "", mood.label)
+        );
 
         button.addEventListener("click", () => {
             selectedMood = mood.value;
@@ -1066,12 +1591,20 @@ function renderWellbeing(root) {
 
     card.appendChild(reflection);
 
-    const saveButton = createButton("حفظ تسجيل اليوم", "save-mood");
+    const saveButton = createButton(
+        "حفظ تسجيل اليوم",
+        "save-mood"
+    );
+
     card.appendChild(saveButton);
 
     saveButton.addEventListener("click", () => {
         if (!selectedMood) {
-            showToast("اختاري وصفاً لشعورك أولاً.", "error");
+            showToast(
+                "اختاري وصفاً لشعورك أولاً.",
+                "error"
+            );
+
             return;
         }
 
@@ -1083,7 +1616,9 @@ function renderWellbeing(root) {
             createdAt: new Date().toISOString()
         });
 
-        if (!saveData()) return;
+        if (!saveData()) {
+            return;
+        }
 
         showPage("wellbeing");
         showToast("تم حفظ تسجيلك.");
@@ -1092,7 +1627,14 @@ function renderWellbeing(root) {
     root.appendChild(card);
 
     const tips = createCard();
-    tips.appendChild(makeElement("h3", "", "مساحات صغيرة للاهتمام بنفسك"));
+
+    tips.appendChild(
+        makeElement(
+            "h3",
+            "",
+            "مساحات صغيرة للاهتمام بنفسك"
+        )
+    );
 
     [
         "خذي استراحة قصيرة عندما تحتاجين إليها.",
@@ -1100,7 +1642,9 @@ function renderWellbeing(root) {
         "امنحي نفسك وقتاً للراحة والنوم الكافي.",
         "لا تضغطي على نفسك لإنجاز كل شيء دفعة واحدة."
     ].forEach(tip => {
-        tips.appendChild(makeElement("p", "wellbeing-tip", tip));
+        tips.appendChild(
+            makeElement("p", "wellbeing-tip", tip)
+        );
     });
 
     tips.appendChild(
@@ -1114,30 +1658,49 @@ function renderWellbeing(root) {
     root.appendChild(tips);
 
     const history = createCard();
-    history.appendChild(makeElement("h3", "", "تسجيلاتي السابقة"));
+
+    history.appendChild(
+        makeElement("h3", "", "تسجيلاتي السابقة")
+    );
 
     if (!state.moodEntries.length) {
-        history.appendChild(createEmptyState("ستظهر تسجيلاتك هنا.", "fa-heart"));
-    }
-
-    [...state.moodEntries].reverse().slice(0, 10).forEach(entry => {
-        const mood = MOODS.find(item => item.value === entry.mood);
-        const item = makeElement("article", "mood-history-item");
-
-        item.appendChild(
-            makeElement(
-                "strong",
-                "",
-                `${mood ? mood.label : "تسجيل"} • ${entry.date}`
+        history.appendChild(
+            createEmptyState(
+                "ستظهر تسجيلاتك هنا.",
+                "fa-heart"
             )
         );
+    }
 
-        if (entry.reflection) {
-            item.appendChild(makeElement("p", "", entry.reflection));
-        }
+    [...state.moodEntries]
+        .reverse()
+        .slice(0, 10)
+        .forEach(entry => {
+            const mood = MOODS.find(
+                item => item.value === entry.mood
+            );
 
-        history.appendChild(item);
-    });
+            const item = makeElement(
+                "article",
+                "mood-history-item"
+            );
+
+            item.appendChild(
+                makeElement(
+                    "strong",
+                    "",
+                    `${mood ? mood.label : "تسجيل"} • ${entry.date}`
+                )
+            );
+
+            if (entry.reflection) {
+                item.appendChild(
+                    makeElement("p", "", entry.reflection)
+                );
+            }
+
+            history.appendChild(item);
+        });
 
     root.appendChild(history);
 }
@@ -1147,7 +1710,9 @@ function renderWellbeing(root) {
    ========================================================= */
 
 function checkAchievements() {
-    const completed = state.tasks.filter(task => task.completed).length;
+    const completed = state.tasks.filter(
+        task => task.completed
+    ).length;
 
     const definitions = [
         {
@@ -1164,15 +1729,36 @@ function checkAchievements() {
             id: "ten-tasks",
             title: "إنجاز مميز",
             description: "أكملت عشر مهام."
+        },
+        {
+            id: "first-habit",
+            title: "بذرة عادة",
+            description: "أنجزت عادة في يوم كامل."
         }
     ];
 
     definitions.forEach(item => {
         let eligible = false;
 
-        if (item.id === "first-task") eligible = completed >= 1;
-        if (item.id === "five-tasks") eligible = completed >= 5;
-        if (item.id === "ten-tasks") eligible = completed >= 10;
+        if (item.id === "first-task") {
+            eligible = completed >= 1;
+        }
+
+        if (item.id === "five-tasks") {
+            eligible = completed >= 5;
+        }
+
+        if (item.id === "ten-tasks") {
+            eligible = completed >= 10;
+        }
+
+        if (item.id === "first-habit") {
+            eligible = state.habits.some(
+                habit =>
+                    Array.isArray(habit.completedDates) &&
+                    habit.completedDates.length > 0
+            );
+        }
 
         const exists = state.achievements.some(
             achievement => achievement.id === item.id
@@ -1184,7 +1770,9 @@ function checkAchievements() {
                 unlockedAt: new Date().toISOString()
             });
 
-            showToast(`إنجاز جديد: ${item.title} 🏆`);
+            showToast(
+                `إنجاز جديد: ${item.title} 🏆`
+            );
         }
     });
 }
@@ -1200,7 +1788,14 @@ function renderAchievements(root) {
     );
 
     const card = createCard();
-    card.appendChild(makeElement("h3", "", "الشارات التي حصلتِ عليها"));
+
+    card.appendChild(
+        makeElement(
+            "h3",
+            "",
+            "الشارات التي حصلتِ عليها"
+        )
+    );
 
     if (!state.achievements.length) {
         card.appendChild(
@@ -1212,11 +1807,26 @@ function renderAchievements(root) {
     }
 
     state.achievements.forEach(achievement => {
-        const item = makeElement("article", "achievement-item");
+        const item = makeElement(
+            "article",
+            "achievement-item"
+        );
 
-        item.appendChild(makeElement("i", "fa-solid fa-trophy"));
-        item.appendChild(makeElement("h4", "", achievement.title));
-        item.appendChild(makeElement("p", "", achievement.description));
+        item.appendChild(
+            makeElement("i", "fa-solid fa-trophy")
+        );
+
+        item.appendChild(
+            makeElement("h4", "", achievement.title)
+        );
+
+        item.appendChild(
+            makeElement(
+                "p",
+                "",
+                achievement.description
+            )
+        );
 
         card.appendChild(item);
     });
@@ -1241,7 +1851,11 @@ function renderReminders(root) {
     const title = createInput("موضوع التذكير");
     const date = createInput("التاريخ", "date");
     const time = createInput("الوقت", "time");
-    const addButton = createButton("إضافة تذكير", "add-reminder");
+
+    const addButton = createButton(
+        "إضافة تذكير",
+        "add-reminder"
+    );
 
     form.append(
         makeElement("h3", "", "تذكير جديد"),
@@ -1254,27 +1868,51 @@ function renderReminders(root) {
     root.appendChild(form);
 
     const list = createCard();
-    list.appendChild(makeElement("h3", "", "التذكيرات"));
+
+    list.appendChild(
+        makeElement("h3", "", "التذكيرات")
+    );
 
     const reminders = [...state.reminders].sort((a, b) => {
         const first = `${a.date} ${a.time}`;
         const second = `${b.date} ${b.time}`;
+
         return first.localeCompare(second);
     });
 
     if (!reminders.length) {
-        list.appendChild(createEmptyState("لا توجد تذكيرات حالياً.", "fa-bell"));
+        list.appendChild(
+            createEmptyState(
+                "لا توجد تذكيرات حالياً.",
+                "fa-bell"
+            )
+        );
     }
 
     reminders.forEach(reminder => {
-        const item = makeElement("article", "reminder-item");
-
-        item.appendChild(makeElement("h4", "", reminder.title));
-        item.appendChild(
-            makeElement("p", "", `${reminder.date} • ${reminder.time}`)
+        const item = makeElement(
+            "article",
+            "reminder-item"
         );
 
-        const remove = createButton("حذف", "delete-reminder", "danger-button");
+        item.appendChild(
+            makeElement("h4", "", reminder.title)
+        );
+
+        item.appendChild(
+            makeElement(
+                "p",
+                "",
+                `${reminder.date} • ${reminder.time}`
+            )
+        );
+
+        const remove = createButton(
+            "حذف",
+            "delete-reminder",
+            "danger-button"
+        );
+
         remove.dataset.id = reminder.id;
 
         item.appendChild(remove);
@@ -1287,7 +1925,11 @@ function renderReminders(root) {
         const reminderTitle = title.value.trim();
 
         if (!reminderTitle || !date.value || !time.value) {
-            showToast("أكملي بيانات التذكير.", "error");
+            showToast(
+                "أكملي بيانات التذكير.",
+                "error"
+            );
+
             return;
         }
 
@@ -1299,7 +1941,9 @@ function renderReminders(root) {
             notified: false
         });
 
-        if (!saveData()) return;
+        if (!saveData()) {
+            return;
+        }
 
         showPage("reminders");
         showToast("تم حفظ التذكير.");
@@ -1307,7 +1951,9 @@ function renderReminders(root) {
 }
 
 function deleteReminder(id) {
-    state.reminders = state.reminders.filter(item => item.id !== id);
+    state.reminders = state.reminders.filter(
+        item => item.id !== id
+    );
 
     saveData();
     showPage("reminders");
@@ -1330,36 +1976,54 @@ function renderAssistant(root) {
         typeof window.Da3miAssistant.mount !== "function"
     ) {
         const card = createCard();
-        const status = makeElement("div", "assistant-status");
 
-        status.appendChild(makeElement("i", "fa-solid fa-circle-info"));
+        const status = makeElement(
+            "div",
+            "assistant-status"
+        );
+
+        status.appendChild(
+            makeElement(
+                "i",
+                "fa-solid fa-circle-info"
+            )
+        );
 
         status.appendChild(
             makeElement(
                 "p",
                 "",
-                "تعذر تحميل وحدة المساعد. تأكدي من وجود ملف ai-assistant.js وتحميله بشكل صحيح."
+                "تعذر تحميل وحدة المساعد. تأكدي من وجود ملف ai_assistant.js وتحميله بشكل صحيح."
             )
         );
 
         card.appendChild(status);
         root.appendChild(card);
 
-        console.error("Da3miAssistant is unavailable.");
+        console.error(
+            "Da3miAssistant is unavailable."
+        );
+
         return;
     }
 
     try {
-        if (typeof window.Da3miAssistant.initialize === "function") {
+        if (
+            typeof window.Da3miAssistant.initialize === "function"
+        ) {
             window.Da3miAssistant.initialize();
         }
 
         window.Da3miAssistant.mount(root);
 
     } catch (error) {
-        console.error("Assistant mount error:", error);
+        console.error(
+            "Assistant mount error:",
+            error
+        );
 
         const card = createCard();
+
         card.appendChild(
             makeElement(
                 "p",
@@ -1373,7 +2037,574 @@ function renderAssistant(root) {
 }
 
 /* =========================================================
-   15. الملف الشخصي
+   15. دوّن ذكرياتي
+   ========================================================= */
+
+function renderMemories(root) {
+    root.appendChild(
+        createSectionTitle(
+            "دوّن ذكرياتي",
+            "أرشيفك الشخصي للقصص واللحظات والصور والفيديوهات."
+        )
+    );
+
+    const memoriesModule = window.Da3miMemories;
+
+    if (
+        !memoriesModule ||
+        typeof memoriesModule.mount !== "function"
+    ) {
+        console.error(
+            "Da3miMemories is unavailable. Check memories.js."
+        );
+
+        const errorState = createEmptyState(
+            "تعذر تحميل وحدة الذكريات. تأكدي من وجود ملف memories.js وتحميله بشكل صحيح.",
+            "fa-images"
+        );
+
+        errorState.classList.add(
+            "memories-load-error"
+        );
+
+        root.appendChild(errorState);
+
+        return;
+    }
+
+    try {
+        const mountResult = memoriesModule.mount(root);
+
+        if (
+            mountResult &&
+            typeof mountResult.then === "function"
+        ) {
+            mountResult.catch(error => {
+                console.error(
+                    "Memories mount error:",
+                    error
+                );
+
+                if (
+                    !root.isConnected ||
+                    $(".memories-load-error", root)
+                ) {
+                    return;
+                }
+
+                const errorState = createEmptyState(
+                    "حدث خطأ أثناء تحميل الذكريات. أعيدي فتح الصفحة بعد التحقق من الاتصال.",
+                    "fa-triangle-exclamation"
+                );
+
+                errorState.classList.add(
+                    "memories-load-error"
+                );
+
+                root.appendChild(errorState);
+            });
+        }
+
+    } catch (error) {
+        console.error(
+            "Memories mount error:",
+            error
+        );
+
+        const errorState = createEmptyState(
+            "حدث خطأ أثناء تشغيل صفحة الذكريات. تحققي من ملف memories.js.",
+            "fa-triangle-exclamation"
+        );
+
+        errorState.classList.add(
+            "memories-load-error"
+        );
+
+        root.appendChild(errorState);
+    }
+}
+
+/* =========================================================
+   16. متابعتي (إحصائيات تفاعلية)
+   ========================================================= */
+
+function weekData() {
+    const days = last7Days();
+
+    return days.map(day => {
+        const tasksDone = state.tasks.filter(task => {
+            if (!task.completed || !task.completedAt) {
+                return false;
+            }
+
+            return dayKeyFrom(new Date(task.completedAt)) === day.key;
+        }).length;
+
+        const habitsDone = state.habits.filter(habit =>
+            Array.isArray(habit.completedDates) &&
+            habit.completedDates.includes(day.key)
+        ).length;
+
+        return {
+            ...day,
+            tasksDone,
+            habitsDone,
+            total: tasksDone + habitsDone
+        };
+    });
+}
+
+function renderStats(root) {
+    root.appendChild(
+        createSectionTitle(
+            "متابعتي",
+            "تتبع تقدمك وإنجازاتك الأسبوعية."
+        )
+    );
+
+    const data = weekData();
+    const maxTotal = Math.max(...data.map(d => d.total), 1);
+
+    const weekCard = createCard();
+
+    weekCard.appendChild(
+        makeElement("h3", "", "إحصاءات الأسبوع")
+    );
+
+    const chart = makeElement("div", "week-chart");
+
+    data.forEach(day => {
+        const bar = makeElement("div", "week-bar");
+
+        if (day.isToday) {
+            bar.classList.add("today");
+        }
+
+        const fill = makeElement("div", "week-bar-fill");
+        fill.style.height =
+            `${Math.round((day.total / maxTotal) * 100)}%`;
+
+        bar.appendChild(fill);
+        chart.appendChild(bar);
+    });
+
+    weekCard.appendChild(chart);
+
+    const labels = makeElement("div", "week-labels");
+
+    data.forEach(day => {
+        labels.appendChild(
+            makeElement("span", "", day.label)
+        );
+    });
+
+    weekCard.appendChild(labels);
+
+    const weekTotal = data.reduce(
+        (sum, day) => sum + day.total,
+        0
+    );
+
+    const weekRate = state.tasks.length
+        ? Math.min(
+            100,
+            Math.round(
+                (state.tasks.filter(t => t.completed).length /
+                    state.tasks.length) * 100
+            )
+        )
+        : 0;
+
+    weekCard.appendChild(
+        makeElement(
+            "p",
+            "",
+            `نشاط الأسبوع: ${weekTotal} • نسبة الإنجاز الإجمالية: ${weekRate}%`
+        )
+    );
+
+    root.appendChild(weekCard);
+
+    /* العادات النشطة */
+
+    const habitsCard = createCard();
+
+    habitsCard.appendChild(
+        makeElement("h3", "", "العادات النشطة")
+    );
+
+    if (!state.habits.length) {
+        habitsCard.appendChild(
+            createEmptyState(
+                "أضيفي عادات من صفحة «عاداتي» لتظهر هنا.",
+                "fa-seedling"
+            )
+        );
+    }
+
+    const today = todayKey();
+
+    state.habits.forEach(habit => {
+        const done = Array.isArray(habit.completedDates) &&
+            habit.completedDates.includes(today);
+
+        const row = makeElement("div", "today-line");
+
+        row.append(
+            makeElement(
+                "i",
+                `fa-solid ${done ? "fa-circle-check" : "fa-circle"}`
+            ),
+            makeElement("span", "", habit.title),
+            makeElement("small", "", done ? "مكتملة ✓" : "غير مكتملة")
+        );
+
+        habitsCard.appendChild(row);
+    });
+
+    root.appendChild(habitsCard);
+
+    /* نصيحة اليوم */
+
+    const tipCard = createCard();
+
+    tipCard.appendChild(
+        makeElement("h3", "", "نصيحة اليوم 💡")
+    );
+
+    const bestDay = data.reduce(
+        (best, day) => day.total > best.total ? day : best,
+        data[0]
+    );
+
+    tipCard.appendChild(
+        makeElement(
+            "p",
+            "",
+            bestDay.total > 0
+                ? `أكثر أيامك نشاطاً كان ${bestDay.label} (${bestDay.total} إنجاز). استلهمي هذا الإيقاع اليوم.`
+                : "لا بيانات نشاط هذا الأسبوع بعد. أنجزي مهمة واحدة اليوم لتبدأي رحلتك."
+        )
+    );
+
+    root.appendChild(tipCard);
+}
+
+/* =========================================================
+   17. أهدافي
+   ========================================================= */
+
+function renderGoals(root) {
+    root.appendChild(
+        createSectionTitle(
+            "أهدافي",
+            "حددي أهدافك وتابعي تقدمك نحوها."
+        )
+    );
+
+    const form = createCard();
+
+    form.appendChild(
+        makeElement("h3", "", "هدف جديد")
+    );
+
+    const title = createInput("مثلاً: قراءة 3 كتب شهرياً");
+    const target = createInput("الهدف (رقم)", "number");
+
+    const addButton = createButton(
+        "إضافة الهدف",
+        "add-goal"
+    );
+
+    form.append(title, target, addButton);
+    root.appendChild(form);
+
+    const list = createCard();
+
+    list.appendChild(
+        makeElement("h3", "", "الأهداف النشطة")
+    );
+
+    if (!state.goals.length) {
+        list.appendChild(
+            createEmptyState(
+                "لا توجد أهداف بعد. حددي هدفك الأول!",
+                "fa-bullseye"
+            )
+        );
+    }
+
+    state.goals.forEach(goal => {
+        const percent = goal.target > 0
+            ? Math.min(100, Math.round((goal.current / goal.target) * 100))
+            : 0;
+
+        const item = makeElement("div", "goal-item");
+
+        const top = makeElement("div", "goal-top");
+
+        top.append(
+            makeElement("strong", "", goal.title),
+            makeElement("span", "", `${percent}%`)
+        );
+
+        const track = makeElement("div", "goal-track");
+        const fill = makeElement("div", "goal-fill");
+        fill.style.width = `${percent}%`;
+        track.appendChild(fill);
+
+        const controls = makeElement("div", "task-actions");
+
+        const inc = createButton(
+            "+1",
+            "goal-increment",
+            "secondary-button"
+        );
+        inc.dataset.id = goal.id;
+
+        const dec = createButton(
+            "-1",
+            "goal-decrement",
+            "secondary-button"
+        );
+        dec.dataset.id = goal.id;
+
+        const remove = createButton(
+            "حذف",
+            "delete-goal",
+            "danger-button"
+        );
+        remove.dataset.id = goal.id;
+
+        controls.append(inc, dec, remove);
+
+        item.append(top, track, controls);
+        list.appendChild(item);
+    });
+
+    root.appendChild(list);
+
+    addButton.addEventListener("click", () => {
+        const goalTitle = title.value.trim();
+        const goalTarget = safeNumber(target.value, 0);
+
+        if (!goalTitle || goalTarget <= 0) {
+            showToast(
+                "أدخلي عنوان الهدف وقيمة مستهدفة.",
+                "error"
+            );
+            return;
+        }
+
+        state.goals.push({
+            id: createId(),
+            title: goalTitle,
+            target: goalTarget,
+            current: 0,
+            createdAt: new Date().toISOString()
+        });
+
+        if (!saveData()) {
+            return;
+        }
+
+        showPage("goals");
+        showToast("تمت إضافة الهدف.");
+    });
+}
+
+function adjustGoal(id, delta) {
+    const goal = state.goals.find(item => item.id === id);
+
+    if (!goal) {
+        return;
+    }
+
+    goal.current = Math.max(0, goal.current + delta);
+
+    if (goal.current >= goal.target && delta > 0) {
+        showToast(`أحسنت! أكملت هدف «${goal.title}» 🎉`);
+    }
+
+    saveData();
+    showPage("goals");
+}
+
+function deleteGoal(id) {
+    state.goals = state.goals.filter(
+        item => item.id !== id
+    );
+
+    saveData();
+    showPage("goals");
+}
+
+/* =========================================================
+   18. تقاريري
+   ========================================================= */
+
+function habitStreak(habit) {
+    if (!Array.isArray(habit.completedDates) || !habit.completedDates.length) {
+        return 0;
+    }
+
+    const dates = new Set(habit.completedDates);
+    let streak = 0;
+    const cursor = new Date();
+
+    if (!dates.has(dayKeyFrom(cursor))) {
+        cursor.setDate(cursor.getDate() - 1);
+    }
+
+    while (dates.has(dayKeyFrom(cursor))) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+    }
+
+    return streak;
+}
+
+function renderReports(root) {
+    root.appendChild(
+        createSectionTitle(
+            "تقاريري",
+            "تحليلات ذكية لأدائك وتقدمك."
+        )
+    );
+
+    const completedTasks = state.tasks.filter(
+        t => t.completed
+    ).length;
+
+    const overallRate = state.tasks.length
+        ? Math.round((completedTasks / state.tasks.length) * 100)
+        : 0;
+
+    const habitsDone = state.habits.filter(habit =>
+        Array.isArray(habit.completedDates) &&
+        habit.completedDates.length > 0
+    ).length;
+
+    const summaryCard = createCard();
+
+    summaryCard.appendChild(
+        makeElement("h3", "", "ملخص الأداء")
+    );
+
+    const score = makeElement("div", "report-score");
+
+    score.append(
+        makeElement("strong", "", `${overallRate}%`),
+        makeElement(
+            "p",
+            "",
+            `أنجزتِ ${completedTasks} مهمة من ${state.tasks.length}، والتزمتِ بـ ${habitsDone} عادة على الأقل.`
+        )
+    );
+
+    summaryCard.appendChild(score);
+
+    const track = makeElement("div", "goal-track");
+    const fill = makeElement("div", "goal-fill");
+    fill.style.width = `${overallRate}%`;
+    track.appendChild(fill);
+    summaryCard.appendChild(track);
+
+    root.appendChild(summaryCard);
+
+    /* أفضل العادات التزاماً */
+
+    const bestCard = createCard();
+
+    bestCard.appendChild(
+        makeElement("h3", "", "أفضل العادات التزاماً 🔥")
+    );
+
+    const ranked = state.habits
+        .map(habit => ({
+            title: habit.title,
+            streak: habitStreak(habit)
+        }))
+        .filter(item => item.streak > 0)
+        .sort((a, b) => b.streak - a.streak)
+        .slice(0, 5);
+
+    if (!ranked.length) {
+        bestCard.appendChild(
+            createEmptyState(
+                "لا توجد عادات ملتزمة بعد.",
+                "fa-fire"
+            )
+        );
+    }
+
+    ranked.forEach(item => {
+        const line = makeElement("div", "today-line");
+
+        line.append(
+            makeElement("i", "fa-solid fa-fire"),
+            makeElement("span", "", item.title),
+            makeElement("small", "", `${item.streak} يوم متتالٍ`)
+        );
+
+        bestCard.appendChild(line);
+    });
+
+    root.appendChild(bestCard);
+
+    /* توصيات ذكية محسوبة من بياناتك */
+
+    const recCard = createCard();
+
+    recCard.appendChild(
+        makeElement("h3", "", "التوصيات المقترحة ✨")
+    );
+
+    const recs = [];
+
+    if (overallRate === 0 && state.tasks.length > 0) {
+        recs.push("لم تنجزي أي مهمة بعد. ابدئي بمهمة واحدة صغيرة اليوم.");
+    }
+
+    if (overallRate > 0 && overallRate < 50) {
+        recs.push("نسبة إنجازك دون النصف. جرّبي تقسيم المهام الكبيرة إلى خطوات أصغر.");
+    }
+
+    if (overallRate >= 50) {
+        recs.push("أداء رائع! حافظي على هذا الإيقاع وأضيفي عادة جديدة واحدة.");
+    }
+
+    if (!state.habits.length) {
+        recs.push("أضيفي عادة يومية واحدة لبناء الاستمرارية.");
+    }
+
+    if (!state.journal.length) {
+        recs.push("جرّبي كتابة تدوينة قصيرة اليوم لتأمّل تقدمك.");
+    }
+
+    if (!recs.length) {
+        recs.push("أنتِ على مسار ممتاز. تابعي بنفس الطمأنينة.");
+    }
+
+    const list = makeElement("div", "rec-list");
+
+    recs.forEach(text => {
+        const item = makeElement("div", "rec-item");
+
+        item.append(
+            makeElement("i", "fa-solid fa-lightbulb"),
+            makeElement("span", "", text)
+        );
+
+        list.appendChild(item);
+    });
+
+    recCard.appendChild(list);
+    root.appendChild(recCard);
+}
+
+/* =========================================================
+   19. الملف الشخصي
    ========================================================= */
 
 function renderProfile(root) {
@@ -1385,12 +2616,18 @@ function renderProfile(root) {
     );
 
     const card = createCard();
-    card.appendChild(makeElement("h3", "", "الملف الشخصي"));
+
+    card.appendChild(
+        makeElement("h3", "", "الملف الشخصي")
+    );
 
     const nameInput = createInput("اسمك");
     nameInput.value = state.profile.name || "";
 
-    const saveName = createButton("حفظ الاسم", "save-profile");
+    const saveName = createButton(
+        "حفظ الاسم",
+        "save-profile"
+    );
 
     card.append(nameInput, saveName);
     root.appendChild(card);
@@ -1399,7 +2636,11 @@ function renderProfile(root) {
         const name = nameInput.value.trim();
 
         if (!name) {
-            showToast("أدخلي اسماً صحيحاً.", "error");
+            showToast(
+                "أدخلي اسماً صحيحاً.",
+                "error"
+            );
+
             return;
         }
 
@@ -1407,12 +2648,20 @@ function renderProfile(root) {
 
         if (saveData()) {
             showToast("تم حفظ الاسم.");
+            updateDashboard();
         }
     });
 
     const info = createCard();
-    info.appendChild(makeElement("h3", "", "حول التطبيق"));
-    info.appendChild(makeElement("p", "", "دعمي R"));
+
+    info.appendChild(
+        makeElement("h3", "", "حول التطبيق")
+    );
+
+    info.appendChild(
+        makeElement("p", "", "دعمي R")
+    );
+
     info.appendChild(
         makeElement(
             "p",
@@ -1420,18 +2669,28 @@ function renderProfile(root) {
             "رفيقك لتنظيم الحياة والإنجاز والدعم العام."
         )
     );
-    info.appendChild(makeElement("small", "", `الإصدار ${APP.version}`));
+
+    info.appendChild(
+        makeElement(
+            "small",
+            "",
+            `الإصدار ${APP.version}`
+        )
+    );
 
     root.appendChild(info);
 
     const storageCard = createCard();
-    storageCard.appendChild(makeElement("h3", "", "البيانات"));
+
+    storageCard.appendChild(
+        makeElement("h3", "", "البيانات")
+    );
 
     storageCard.appendChild(
         makeElement(
             "p",
             "",
-            "تُحفظ بياناتك حالياً داخل مساحة التخزين المحلية لهذا المتصفح."
+            "تُحفظ بيانات المهام والملاحظات والعادات حالياً داخل مساحة التخزين المحلية لهذا المتصفح."
         )
     );
 
@@ -1447,11 +2706,20 @@ function renderProfile(root) {
         "secondary-button"
     );
 
-    const importInput = createInput("اختيار ملف النسخة الاحتياطية", "file");
+    const importInput = createInput(
+        "اختيار ملف النسخة الاحتياطية",
+        "file"
+    );
+
     importInput.accept = "application/json";
     importInput.id = "backup-file";
 
-    storageCard.append(exportButton, importInput, importButton);
+    storageCard.append(
+        exportButton,
+        importInput,
+        importButton
+    );
+
     root.appendChild(storageCard);
 
     const resetButton = createButton(
@@ -1461,47 +2729,56 @@ function renderProfile(root) {
     );
 
     root.appendChild(resetButton);
+
+    /* زر تسجيل الخروج داخل صفحة الحساب */
+
+    const logoutButton = createButton(
+        "تسجيل الخروج",
+        "app-logout",
+        "secondary-button"
+    );
+
+    root.appendChild(logoutButton);
 }
 
 /* =========================================================
-   16. الإشعارات
+   20. الإشعارات
    ========================================================= */
 
 function renderNotifications(root) {
     root.appendChild(
         createSectionTitle(
             "الإشعارات",
-            "إعدادات التنبيهات داخل التطبيق."
+            "تحكمي في أنواع الإشعارات وأوقاتها."
         )
     );
 
-    const card = createCard();
-    card.appendChild(makeElement("h3", "", "إشعارات المتصفح"));
+    const notifModule = window.Da3miNotifications;
 
-    card.appendChild(
-        makeElement(
-            "p",
-            "",
-            "يمكن للمتصفح إظهار بعض الإشعارات عندما يكون التطبيق مفتوحاً أو عندما يسمح النظام بذلك. لا يضمن هذا التنبيهات أثناء إغلاق التطبيق."
-        )
-    );
+    if (!notifModule || typeof notifModule.mount !== "function") {
+        console.error("Da3miNotifications is unavailable.");
 
-    const permissionButton = createButton(
-        "طلب إذن الإشعارات",
-        "request-notifications"
-    );
+        const errorState = createEmptyState(
+            "تعذر تحميل وحدة الإشعارات. تأكدي من وجود ملف notifications.js.",
+            "fa-bell"
+        );
 
-    card.appendChild(permissionButton);
+        root.appendChild(errorState);
+        return;
+    }
 
-    card.appendChild(
-        makeElement(
-            "p",
-            "notification-permission-status",
-            getNotificationStatus()
-        )
-    );
+    try {
+        notifModule.mount(root);
+    } catch (error) {
+        console.error("Notifications mount error:", error);
 
-    root.appendChild(card);
+        const errorState = createEmptyState(
+            "حدث خطأ أثناء تحميل إعدادات الإشعارات.",
+            "fa-triangle-exclamation"
+        );
+
+        root.appendChild(errorState);
+    }
 }
 
 function getNotificationStatus() {
@@ -1514,18 +2791,25 @@ function getNotificationStatus() {
 
 async function requestNotifications() {
     if (!("Notification" in window)) {
-        showToast("الإشعارات غير مدعومة في هذا المتصفح.", "error");
+        showToast(
+            "الإشعارات غير مدعومة في هذا المتصفح.",
+            "error"
+        );
+
         return;
     }
 
     try {
-        const permission = await Notification.requestPermission();
+        const permission =
+            await Notification.requestPermission();
 
         showToast(
             permission === "granted"
                 ? "تم السماح بالإشعارات."
                 : "لم يتم السماح بالإشعارات.",
-            permission === "granted" ? "success" : "error"
+            permission === "granted"
+                ? "success"
+                : "error"
         );
 
         if (currentPage === "notifications") {
@@ -1534,12 +2818,53 @@ async function requestNotifications() {
 
     } catch (error) {
         console.error(error);
-        showToast("تعذر طلب الإذن.", "error");
+
+        showToast(
+            "تعذر طلب الإذن.",
+            "error"
+        );
     }
 }
 
 /* =========================================================
-   17. التصدير والاستيراد
+   21. تسجيل الخروج من داخل التطبيق
+   ========================================================= */
+
+async function handleAppLogout() {
+    const auth = window.DA3MI_AUTH;
+
+    if (!auth || !auth.client) {
+        showToast(
+            "خدمة الحسابات غير جاهزة.",
+            "error"
+        );
+        return;
+    }
+
+    const accepted = window.confirm(
+        "هل تريدين تسجيل الخروج؟"
+    );
+
+    if (!accepted) {
+        return;
+    }
+
+    try {
+        const { error } = await auth.client.auth.signOut();
+
+        if (error) {
+            throw error;
+        }
+
+        showToast("تم تسجيل الخروج.");
+    } catch (error) {
+        console.error("Logout:", error);
+        showToast("تعذر تسجيل الخروج.", "error");
+    }
+}
+
+/* =========================================================
+   22. التصدير والاستيراد
    ========================================================= */
 
 function exportData() {
@@ -1552,7 +2877,9 @@ function exportData() {
 
     const blob = new Blob(
         [JSON.stringify(backup, null, 2)],
-        { type: "application/json" }
+        {
+            type: "application/json"
+        }
     );
 
     const url = URL.createObjectURL(blob);
@@ -1562,17 +2889,36 @@ function exportData() {
     link.download = `DA3MI-R-backup-${todayKey()}.json`;
 
     document.body.appendChild(link);
+
     link.click();
     link.remove();
 
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => {
+        URL.revokeObjectURL(url);
+    }, 1000);
 
     showToast("تم تجهيز النسخة الاحتياطية.");
 }
 
 function importData(file) {
     if (!file) {
-        showToast("اختاري ملف النسخة الاحتياطية أولاً.", "error");
+        showToast(
+            "اختاري ملف النسخة الاحتياطية أولاً.",
+            "error"
+        );
+
+        return;
+    }
+
+    if (
+        file.type &&
+        file.type !== "application/json"
+    ) {
+        showToast(
+            "يُرجى اختيار ملف JSON صالح.",
+            "error"
+        );
+
         return;
     }
 
@@ -1583,83 +2929,71 @@ function importData(file) {
             const backup = JSON.parse(reader.result);
 
             if (
-                !backup ||
-                !backup.data ||
+                !isPlainObject(backup) ||
+                !isPlainObject(backup.data) ||
                 !Array.isArray(backup.data.tasks) ||
                 !Array.isArray(backup.data.habits)
             ) {
-                throw new Error("ملف النسخة الاحتياطية غير صالح.");
+                throw new Error(
+                    "ملف النسخة الاحتياطية غير صالح."
+                );
             }
 
-            const imported = backup.data;
+            const accepted = confirm(
+                "سيتم استبدال البيانات الحالية بالنسخة المستوردة. هل تريدين المتابعة؟"
+            );
 
-            if (!confirm("سيتم استبدال البيانات الحالية بالنسخة المستوردة. هل تريدين المتابعة؟")) {
+            if (!accepted) {
                 return;
             }
 
-            const defaults = createDefaultData();
+            const previousState = state;
 
-            state = {
-                ...defaults,
-                ...imported,
+            state = normalizeData(backup.data);
 
-                profile: {
-                    ...defaults.profile,
-                    ...(imported.profile || {})
-                },
-
-                settings: {
-                    ...defaults.settings,
-                    ...(imported.settings || {})
-                },
-
-                planner: {
-                    ...defaults.planner,
-                    ...(imported.planner || {}),
-                    items: Array.isArray(imported.planner?.items)
-                        ? imported.planner.items
-                        : []
-                },
-
-                tasks: Array.isArray(imported.tasks) ? imported.tasks : [],
-                habits: Array.isArray(imported.habits) ? imported.habits : [],
-                journal: Array.isArray(imported.journal) ? imported.journal : [],
-                notes: Array.isArray(imported.notes) ? imported.notes : [],
-                reminders: Array.isArray(imported.reminders) ? imported.reminders : [],
-                moodEntries: Array.isArray(imported.moodEntries) ? imported.moodEntries : [],
-                achievements: Array.isArray(imported.achievements) ? imported.achievements : []
-            };
-
-            if (!saveData()) return;
+            if (!saveData()) {
+                state = previousState;
+                return;
+            }
 
             showToast("تم استيراد البيانات.");
             navigate("home");
 
         } catch (error) {
             console.error(error);
-            showToast("تعذر قراءة ملف النسخة الاحتياطية.", "error");
+
+            showToast(
+                "تعذر قراءة ملف النسخة الاحتياطية.",
+                "error"
+            );
         }
     };
 
     reader.onerror = () => {
-        showToast("تعذرت قراءة الملف.", "error");
+        showToast(
+            "تعذرت قراءة الملف.",
+            "error"
+        );
     };
 
     reader.readAsText(file);
 }
 
 /* =========================================================
-   18. إعادة الضبط
+   23. إعادة الضبط
    ========================================================= */
 
 function resetData() {
     const accepted = confirm(
-        "هل أنت متأكدة؟ سيتم حذف المهام والملاحظات والعادات والتسجيلات المحفوظة من هذا المتصفح."
+        "هل أنت متأكدة؟ سيتم حذف المهام والملاحظات والعادات والتسجيلات المحفوظة محلياً في هذا المتصفح."
     );
 
-    if (!accepted) return;
+    if (!accepted) {
+        return;
+    }
 
     const previousState = state;
+
     state = createDefaultData();
 
     if (!saveData()) {
@@ -1672,13 +3006,15 @@ function resetData() {
 }
 
 /* =========================================================
-   19. معالج الأحداث العام
+   24. معالج الأحداث العام
    ========================================================= */
 
 document.addEventListener("click", event => {
     const target = event.target;
 
-    if (!(target instanceof Element)) return;
+    if (!(target instanceof Element)) {
+        return;
+    }
 
     const navButton = target.closest("[data-nav]");
 
@@ -1696,7 +3032,9 @@ document.addEventListener("click", event => {
 
     const actionButton = target.closest("[data-action]");
 
-    if (!actionButton) return;
+    if (!actionButton) {
+        return;
+    }
 
     const action = actionButton.dataset.action;
     const id = actionButton.dataset.id;
@@ -1738,12 +3076,26 @@ document.addEventListener("click", event => {
             deleteReminder(id);
             break;
 
+        case "goal-increment":
+            adjustGoal(id, 1);
+            break;
+
+        case "goal-decrement":
+            adjustGoal(id, -1);
+            break;
+
+        case "delete-goal":
+            deleteGoal(id);
+            break;
+
         case "export-data":
             exportData();
             break;
 
         case "import-data":
-            importData($("#backup-file")?.files?.[0]);
+            importData(
+                $("#backup-file")?.files?.[0]
+            );
             break;
 
         case "reset-data":
@@ -1753,11 +3105,15 @@ document.addEventListener("click", event => {
         case "request-notifications":
             requestNotifications();
             break;
+
+        case "app-logout":
+            handleAppLogout();
+            break;
     }
 });
 
 /* =========================================================
-   20. أزرار الواجهة الرئيسية
+   25. أزرار الواجهة الرئيسية
    ========================================================= */
 
 function connectHomeButtons() {
@@ -1784,19 +3140,56 @@ function connectHomeButtons() {
             navigate("profile");
         });
     }
+
+    const home = $(".main-content");
+
+    if (!home) {
+        console.warn(
+            "تعذر العثور على الصفحة الرئيسية."
+        );
+        return;
+    }
+
+    const memoriesButtons = $$(
+        '[data-page="memories"]',
+        home
+    );
+
+    memoriesButtons.forEach(button => {
+        if (button.dataset.memoriesBound === "true") {
+            return;
+        }
+
+        button.dataset.memoriesBound = "true";
+
+        button.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+
+            navigate("memories");
+        });
+    });
 }
 
 /* =========================================================
-   21. تنسيق مساعد للصفحات الديناميكية
+   26. تنسيق مساعد للصفحات الديناميكية
    ========================================================= */
 
 function installDynamicStyles() {
-    if ($("#dynamic-app-styles")) return;
+    if ($("#dynamic-app-styles")) {
+        return;
+    }
 
     const style = document.createElement("style");
+
     style.id = "dynamic-app-styles";
 
     style.textContent = `
+        /* إخفاء زر الخروج العائم القديم (يُدار الآن من صفحة الحساب) */
+        #da3mi-signout {
+            display: none !important;
+        }
+
         .dynamic-page {
             width: 100%;
             padding: 18px 16px 110px;
@@ -1814,21 +3207,21 @@ function installDynamicStyles() {
         .page-heading h2 {
             margin: 10px 0 6px;
             font-size: 1.65rem;
-            color: var(--text-primary, #172b3b);
+            color: var(--text-primary, #F1F6F3);
         }
 
         .page-heading p {
             margin: 0;
-            color: var(--text-secondary, #777);
+            color: var(--text-secondary, #A3BFB5);
             line-height: 1.8;
         }
 
         .content-card {
-            background: var(--white, #fff);
-            border: 1px solid var(--border-color, #e8e8e8);
+            background: var(--navy-800, #123836);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
             border-radius: 20px;
             padding: 18px;
-            box-shadow: var(--shadow-sm, 0 5px 18px #00000008);
+            box-shadow: var(--shadow-sm, 0 3px 12px rgba(0,0,0,.22));
             display: grid;
             gap: 13px;
         }
@@ -1836,12 +3229,12 @@ function installDynamicStyles() {
         .content-card h3 {
             margin: 0;
             font-size: 1.12rem;
-            color: var(--text-primary, #172b3b);
+            color: var(--text-primary, #F1F6F3);
         }
 
         .content-card p {
             line-height: 1.8;
-            color: var(--text-secondary, #666);
+            color: var(--text-secondary, #A3BFB5);
         }
 
         .back-button {
@@ -1850,10 +3243,10 @@ function installDynamicStyles() {
             align-items: center;
             gap: 9px;
             padding: 10px 15px;
-            border: 0;
+            border: 1px solid var(--border, rgba(241,246,243,.09));
             border-radius: 12px;
-            background: var(--green-100, #e8f4ec);
-            color: var(--green-700, #267347);
+            background: var(--navy-800, #123836);
+            color: var(--green-700, #8FE3CF);
             font: inherit;
             cursor: pointer;
         }
@@ -1863,10 +3256,10 @@ function installDynamicStyles() {
             width: 100%;
             min-width: 0;
             padding: 13px 14px;
-            border: 1px solid var(--border-color, #ddd);
+            border: 1px solid var(--border, rgba(241,246,243,.12));
             border-radius: 12px;
-            background: var(--cream-50, #fff);
-            color: var(--text-primary, #172b3b);
+            background: var(--cream-50, #0E3330);
+            color: var(--text-primary, #F1F6F3);
             font: inherit;
             outline: none;
             user-select: text;
@@ -1875,8 +3268,8 @@ function installDynamicStyles() {
 
         .app-input:focus,
         .app-textarea:focus {
-            border-color: var(--green-600, #3c9560);
-            box-shadow: 0 0 0 3px #3c956020;
+            border-color: var(--green-600, #2E9E83);
+            box-shadow: 0 0 0 3px rgba(46,158,131,.18);
         }
 
         .app-textarea {
@@ -1896,18 +3289,19 @@ function installDynamicStyles() {
         }
 
         .primary-button {
-            background: var(--green-600, #368957);
+            background: var(--green-600, #2E9E83);
             color: #fff;
         }
 
         .secondary-button {
-            background: var(--navy-800, #23394e);
-            color: #fff;
+            background: var(--navy-700, #1B4744);
+            color: var(--text-primary, #F1F6F3);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
         }
 
         .danger-button {
-            background: #fff0ef;
-            color: #b63d36;
+            background: #442B2B;
+            color: #E5A09A;
         }
 
         .primary-button:active,
@@ -1925,11 +3319,11 @@ function installDynamicStyles() {
         .achievement-item,
         .mood-history-item {
             padding: 14px;
-            border: 1px solid var(--border-color, #eee);
+            border: 1px solid var(--border, rgba(241,246,243,.09));
             border-radius: 14px;
             display: grid;
             gap: 10px;
-            background: var(--white, #fff);
+            background: var(--cream-50, #0E3330);
         }
 
         .task-item h4,
@@ -1938,7 +3332,7 @@ function installDynamicStyles() {
         .reminder-item h4,
         .habit-item h4 {
             margin: 0;
-            color: var(--text-primary, #172b3b);
+            color: var(--text-primary, #F1F6F3);
         }
 
         .task-item.completed {
@@ -1962,7 +3356,7 @@ function installDynamicStyles() {
             place-content: center;
             justify-items: center;
             gap: 10px;
-            color: var(--text-secondary, #888);
+            color: var(--text-secondary, #A3BFB5);
             text-align: center;
         }
 
@@ -1984,10 +3378,10 @@ function installDynamicStyles() {
         .mood-button {
             min-width: 0;
             padding: 12px 4px;
-            border: 1px solid var(--border-color, #ddd);
+            border: 1px solid var(--border, rgba(241,246,243,.12));
             border-radius: 13px;
-            background: var(--cream-50, #fff);
-            color: var(--text-primary, #172b3b);
+            background: var(--cream-50, #0E3330);
+            color: var(--text-primary, #F1F6F3);
             display: grid;
             justify-items: center;
             gap: 8px;
@@ -2004,20 +3398,25 @@ function installDynamicStyles() {
         }
 
         .mood-button.selected {
-            border-color: var(--green-600, #368957);
-            background: var(--green-100, #e8f4ec);
+            border-color: var(--green-600, #2E9E83);
+            background: var(--green-100, #16403C);
         }
 
         .wellbeing-tip {
             margin: 0;
             padding: 11px;
             border-radius: 11px;
-            background: var(--cream-50, #fff);
+            background: var(--cream-50, #0E3330);
+            color: var(--text-secondary, #A3BFB5);
         }
 
         .achievement-item i {
-            color: var(--gold-500, #c99a35);
+            color: var(--gold-500, #E3C078);
             font-size: 25px;
+        }
+
+        .achievement-item h4 {
+            color: var(--text-primary, #F1F6F3);
         }
 
         .planner-item {
@@ -2026,7 +3425,7 @@ function installDynamicStyles() {
         }
 
         .planner-item strong {
-            color: var(--green-700, #267347);
+            color: var(--green-700, #8FE3CF);
         }
 
         .assistant-status {
@@ -2034,8 +3433,9 @@ function installDynamicStyles() {
             align-items: flex-start;
             gap: 10px;
             padding: 13px;
-            background: var(--green-100, #e8f4ec);
+            background: var(--green-100, #16403C);
             border-radius: 13px;
+            color: var(--green-700, #8FE3CF);
         }
 
         .assistant-status p {
@@ -2052,12 +3452,14 @@ function installDynamicStyles() {
             max-width: calc(100% - 32px);
             padding: 12px 18px;
             border-radius: 13px;
-            background: var(--navy-900, #172b3b);
-            color: #fff;
-            box-shadow: 0 8px 25px #0002;
+            background: var(--navy-700, #1B4744);
+            color: var(--text-primary, #F1F6F3);
+            box-shadow: 0 8px 25px #0006;
             opacity: 0;
             pointer-events: none;
-            transition: opacity .2s ease, transform .2s ease;
+            transition:
+                opacity .2s ease,
+                transform .2s ease;
             text-align: center;
         }
 
@@ -2067,11 +3469,13 @@ function installDynamicStyles() {
         }
 
         .app-toast[data-type="error"] {
-            background: #a93636;
+            background: #7A3B38;
+            color: #F5D5D2;
         }
 
         .app-toast[data-type="success"] {
-            background: var(--green-700, #267347);
+            background: var(--green-600, #2E9E83);
+            color: #fff;
         }
 
         .dynamic-page input,
@@ -2122,7 +3526,7 @@ function installDynamicStyles() {
 }
 
 /* =========================================================
-   22. تشغيل التطبيق
+   27. تشغيل التطبيق
    ========================================================= */
 
 function initializeApp() {
@@ -2145,9 +3549,11 @@ function initializeApp() {
 }
 
 if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initializeApp, {
-        once: true
-    });
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeApp,
+        { once: true }
+    );
 } else {
     initializeApp();
 }

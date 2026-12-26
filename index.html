@@ -1,14 +1,15 @@
-
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
+
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 
-    <meta name="theme-color" content="#172D40">
+    <meta name="theme-color" content="#0B2B29">
+
     <meta name="description"
-          content="دعمي R، رفيقك الذكي للدعم النفسي وتنظيم الوقت والإنجاز والاستمرارية.">
+          content="دعمي R، مساحة رقمية لتنظيم الوقت والمهام والعادات وتدوين الذكريات والأفكار.">
 
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -27,10 +28,12 @@
     <link rel="stylesheet"
           href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 
-    <!-- Main Stylesheet -->
-    <link rel="stylesheet" href="style.css">
-<link rel="manifest" href="./manifest.json">
-<meta name="theme-color" content="#0C1B2F">
+    <!-- Main Stylesheets -->
+    <link rel="stylesheet" href="./style.css">
+    <link rel="stylesheet" href="./memories.css">
+
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="./manifest.json">
 </head>
 
 <body>
@@ -62,17 +65,22 @@
             <div class="header-brand">
 
                 <div class="brand-icon">
-                    <i class="fa-solid fa-heart-pulse"></i>
+                    <i class="fa-solid fa-seedling"></i>
                 </div>
 
                 <div class="brand-text">
                     <h1>دعمي <span>R</span></h1>
-                    <p>رفيقك في رحلتك اليومية</p>
+                    <p id="header-greeting">رفيقك في رحلتك اليومية</p>
                 </div>
 
             </div>
 
-            <div class="header-actions">
+            <div class="header-chips">
+
+                <span class="chip chip-gold">
+                    <i class="fa-solid fa-fire"></i>
+                    <span id="streak-count">0</span>
+                </span>
 
                 <button class="icon-button"
                         id="notifications-button"
@@ -106,15 +114,15 @@
 
                     <span class="welcome-label">
                         <i class="fa-solid fa-sun"></i>
-                        مساحة جديدة ليوم أفضل
+                        <span id="welcome-label-text">مساحة جديدة ليوم أفضل</span>
                     </span>
 
-                    <h2>
+                    <h2 id="welcome-title">
                         أهلاً بك في دعمي
                         <span>R</span>
                     </h2>
 
-                    <p>
+                    <p id="welcome-subtitle">
                         كل خطوة صغيرة تصنع فرقاً.
                         لنبدأ يومك بهدوء وثقة.
                     </p>
@@ -122,7 +130,7 @@
                 </div>
 
                 <div class="welcome-decoration">
-                    <i class="fa-solid fa-leaf"></i>
+                    <i class="fa-solid fa-seedling"></i>
                 </div>
 
             </section>
@@ -238,59 +246,6 @@
             </section>
 
 
-            <!-- AI Assistant -->
-            <section class="ai-section">
-
-                <div class="section-heading">
-
-                    <div>
-                        <h3>مساعدك الذكي</h3>
-                        <p>مساحة للحوار والأفكار والدعم</p>
-                    </div>
-
-                    <span class="ai-status">
-                        <span class="status-indicator"></span>
-                        مساعدك
-                    </span>
-
-                </div>
-
-
-                <div class="ai-card">
-
-                    <div class="ai-card-top">
-
-                        <div class="ai-avatar">
-                            <i class="fa-solid fa-wand-magic-sparkles"></i>
-                        </div>
-
-                        <div class="ai-card-info">
-
-                            <h4>أنا هنا لمساعدتك</h4>
-
-                            <p>
-                                تحدث عن يومك، أهدافك أو ما يشغل تفكيرك.
-                            </p>
-
-                        </div>
-
-                    </div>
-
-
-                    <button class="primary-button"
-                            id="open-ai-button">
-
-                        <span>ابدأ المحادثة</span>
-
-                        <i class="fa-solid fa-arrow-left"></i>
-
-                    </button>
-
-                </div>
-
-            </section>
-
-
             <!-- Quick Access -->
             <section class="quick-access-section">
 
@@ -307,7 +262,8 @@
                 <div class="features-grid">
 
                     <button class="feature-card"
-                            data-page="tasks">
+                            data-page="tasks"
+                            type="button">
 
                         <div class="feature-icon feature-tasks">
                             <i class="fa-solid fa-list-check"></i>
@@ -321,7 +277,8 @@
 
 
                     <button class="feature-card"
-                            data-page="planner">
+                            data-page="planner"
+                            type="button">
 
                         <div class="feature-icon feature-planner">
                             <i class="fa-regular fa-calendar-check"></i>
@@ -335,7 +292,8 @@
 
 
                     <button class="feature-card"
-                            data-page="habits">
+                            data-page="habits"
+                            type="button">
 
                         <div class="feature-icon feature-habits">
                             <i class="fa-solid fa-seedling"></i>
@@ -349,7 +307,8 @@
 
 
                     <button class="feature-card"
-                            data-page="journal">
+                            data-page="journal"
+                            type="button">
 
                         <div class="feature-icon feature-journal">
                             <i class="fa-solid fa-book-open"></i>
@@ -363,7 +322,8 @@
 
 
                     <button class="feature-card"
-                            data-page="wellbeing">
+                            data-page="wellbeing"
+                            type="button">
 
                         <div class="feature-icon feature-wellbeing">
                             <i class="fa-solid fa-heart"></i>
@@ -377,7 +337,8 @@
 
 
                     <button class="feature-card"
-                            data-page="achievements">
+                            data-page="achievements"
+                            type="button">
 
                         <div class="feature-icon feature-achievements">
                             <i class="fa-solid fa-trophy"></i>
@@ -391,7 +352,8 @@
 
 
                     <button class="feature-card"
-                            data-page="reminders">
+                            data-page="reminders"
+                            type="button">
 
                         <div class="feature-icon feature-reminders">
                             <i class="fa-regular fa-bell"></i>
@@ -405,7 +367,8 @@
 
 
                     <button class="feature-card"
-                            data-page="notes">
+                            data-page="notes"
+                            type="button">
 
                         <div class="feature-icon feature-notes">
                             <i class="fa-regular fa-pen-to-square"></i>
@@ -414,6 +377,67 @@
                         <strong>ملاحظاتي</strong>
 
                         <span>أفكارك في مكان واحد</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="memories"
+                            type="button"
+                            aria-label="فتح ذكرياتي">
+
+                        <div class="feature-icon feature-memories">
+                            <i class="fa-solid fa-images"></i>
+                        </div>
+
+                        <strong>ذكرياتي</strong>
+
+                        <span>احتفظ بلحظاتك</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="stats"
+                            type="button">
+
+                        <div class="feature-icon feature-stats">
+                            <i class="fa-solid fa-chart-column"></i>
+                        </div>
+
+                        <strong>متابعتي</strong>
+
+                        <span>تقدمك الأسبوعي</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="goals"
+                            type="button">
+
+                        <div class="feature-icon feature-goals">
+                            <i class="fa-solid fa-bullseye"></i>
+                        </div>
+
+                        <strong>أهدافي</strong>
+
+                        <span>حددي مسارك</span>
+
+                    </button>
+
+
+                    <button class="feature-card"
+                            data-page="reports"
+                            type="button">
+
+                        <div class="feature-icon feature-reports">
+                            <i class="fa-solid fa-chart-line"></i>
+                        </div>
+
+                        <strong>تقاريري</strong>
+
+                        <span>تحليلات ذكية</span>
 
                     </button>
 
@@ -464,7 +488,7 @@
             </section>
 
 
-            <!-- Daily Notes -->
+            <!-- Daily Reminder -->
             <section class="daily-reminder-section">
 
                 <div class="reminder-card">
@@ -496,7 +520,8 @@
              aria-label="التنقل الرئيسي">
 
             <button class="nav-item active"
-                    data-nav="home">
+                    data-nav="home"
+                    type="button">
 
                 <i class="fa-solid fa-house"></i>
                 <span>الرئيسية</span>
@@ -505,7 +530,8 @@
 
 
             <button class="nav-item"
-                    data-nav="tasks">
+                    data-nav="tasks"
+                    type="button">
 
                 <i class="fa-solid fa-list-check"></i>
                 <span>مهامي</span>
@@ -514,10 +540,12 @@
 
 
             <button class="nav-item nav-ai"
-                    data-nav="assistant">
+                    data-nav="assistant"
+                    type="button"
+                    aria-label="المساعد الذكي">
 
                 <div class="nav-ai-icon">
-                    <i class="fa-solid fa-sparkles"></i>
+                    <span style="font-size:15px;font-weight:900;letter-spacing:.5px;">AI</span>
                 </div>
 
                 <span>المساعد</span>
@@ -526,16 +554,18 @@
 
 
             <button class="nav-item"
-                    data-nav="wellbeing">
+                    data-nav="stats"
+                    type="button">
 
-                <i class="fa-solid fa-heart"></i>
-                <span>راحتي</span>
+                <i class="fa-solid fa-chart-column"></i>
+                <span>متابعتي</span>
 
             </button>
 
 
             <button class="nav-item"
-                    data-nav="profile">
+                    data-nav="profile"
+                    type="button">
 
                 <i class="fa-regular fa-user"></i>
                 <span>حسابي</span>
@@ -548,16 +578,21 @@
 
 
     <!-- Application JavaScript -->
-    <script src="ai_assistant.js" defer></script>
-<script src="app.js" defer></script>
-<script src="auth-gate.js" defer></script>
-  <script>
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js")
-      .catch(error => console.error("PWA:", error));
-  });
-}
-</script>
+    <script src="./auth-gate.js" defer></script>
+    <script src="./ai_assistant.js" defer></script>
+  <script src="./notifications.js" defer></script>
+    <script src="./memories.js" defer></script>
+    <script src="./app.js" defer></script>
+
+    <!-- Service Worker Registration -->
+    <script>
+    if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+            navigator.serviceWorker.register("./sw.js")
+                .catch(error => console.error("PWA:", error));
+        });
+    }
+    </script>
+
 </body>
 </html>
